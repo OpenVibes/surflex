@@ -109,12 +109,12 @@ final class WebHost: NSObject, WKNavigationDelegate, WKUIDelegate {
         let host = model.server?.absoluteString ?? "the server"
         let html = """
         <!doctype html><meta charset="utf-8"><style>
-        body{margin:0;height:100vh;display:grid;place-items:center;background:#06070c;color:#eef1f8;
+        body{margin:0;height:100vh;display:grid;place-items:center;background:#0a0a0b;color:#f5f5f6;
              font:16px/1.5 "Avenir Next",system-ui,sans-serif}
         div{max-width:32rem;padding:2rem} h1{font-weight:850;letter-spacing:-.04em;font-size:2.2rem;margin:0 0 .5rem}
-        p{color:#8a92a8} a{display:inline-block;margin:1rem .6rem 0 0;padding:.6rem 1.2rem;border-radius:999px;
-        text-decoration:none;font-weight:650;background:linear-gradient(120deg,#2ee6c5,#8b7cff);color:#06070c}
-        a.q{background:none;color:#c3c9d8;border:1px solid #2a2f3e}</style><div><h1>Can’t reach Surflex</h1>
+        p{color:#8e8e96} a{display:inline-block;margin:1rem .6rem 0 0;padding:.6rem 1.2rem;border-radius:6px;
+        text-decoration:none;font-weight:650;background:#f0261a;color:#fff}
+        a.q{background:none;color:#cfcfd3;border:1px solid #2c2c30}</style><div><h1>Can’t reach Surflex</h1>
         <p>\(escape(host)) didn’t answer: \(escape(error.localizedDescription)). If it’s on a private network
         like Tailscale, check that you’re connected and the server is on.</p>
         <a href="surflex-app://retry">Try again</a><a class="q" href="surflex-app://settings">Change server</a></div>

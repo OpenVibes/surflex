@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__
+from . import __version__, gpu
 from .auth import Auth, MediaSigner
 from .catalog import Catalog
 from .config import Settings
@@ -27,6 +27,7 @@ from .jobs import Queue
 from .ml import TMDB, Speech, Vision, Writer
 from .pipeline import Pipeline
 from .scanner import Scanner, access_value, new_library_row
+from .trash import Trash
 
 log = logging.getLogger("surflex")
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -97,6 +98,9 @@ class ItemPatch(BaseModel):
     overview: str | None = None
     genres: list[str] | None = None
     kind: str | None = None
+    series: str | None = None
+    season: int | None = None
+    episode: int | None = None
     unlock: list[str] | None = None
 
 
@@ -131,6 +135,20 @@ class UserPatch(BaseModel):
 class UploadIn(BaseModel):
     name: str
     size: int = Field(gt=0)
+    library: str | None = None   # library id; none = the Uploads library
+    folder: str = ""             # a folder inside that library
+
+
+class ModelsIn(BaseModel):
+    clip: bool | None = None
+    whisper: bool | None = None
+    llm: bool | None = None
+    tmdb: bool | None = None
+    tmdb_key: str | None = None   # "" removes the saved key
+
+
+class TrashIn(BaseModel):
+    scope: str = "title"         # title: every version of a movie or episode; item: just this file
 
 
 class Ctx:
@@ -154,10 +172,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         key_file.chmod(0o600)
     signer = MediaSigner(key_file.read_bytes(), db)
     vision, speech, writer, tmdb = Vision(s), Speech(s), Writer(s), TMDB(s)
-    catalog = Catalog(db, vision)
+    catalog = Catalog(db, vision, s.cache)
     pipeline = Pipeline(db, s, vision, speech, writer, tmdb, on_index=catalog.index)
     queue = Queue(db, pipeline)
     scanner = Scanner(db, s.cache, on_new=queue.process, on_index=catalog.index)
+    trash = Trash(db, s.cache, s.trash_days, queue=queue, on_index=catalog.index, measure=pipeline.measure)
+
+    # Model switches and the TMDB key, changed on the Server page. Stored in the database, so they outlast
+    # restarts; the environment only gives the starting values (and SURFLEX_ML=off still means not installed).
+    _cfg: dict[str, Any] = {"v": None}
+    cfg_lock = threading.Lock()
+
+    def cfg() -> dict[str, Any]:
+        v = _cfg["v"]
+        if v is None:
+            v = {"clip": True, "whisper": True, "llm": True, "tmdb": True, "tmdb_key": "",
+                 **(jload(db.get_meta("models"), {}) or {})}
+            _cfg["v"] = v
+        return v
+
+    def cfg_save(**changes: Any) -> dict[str, Any]:
+        with cfg_lock:
+            v = {**cfg(), **changes}
+            db.set_meta("models", jdump(v))
+            _cfg["v"] = v
+            return v
+
+    vision.on = lambda: cfg()["clip"]
+    speech.on = lambda: cfg()["whisper"]
+    writer.on = lambda: cfg()["llm"]
+    tmdb.on = lambda: cfg()["tmdb"]
+    tmdb.key_fn = lambda: cfg()["tmdb_key"]
     stop = threading.Event()
 
     def ensure_libraries() -> None:
@@ -188,13 +233,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if it["tmdb"] or jload(it["locked"], []):
                 continue
             info = identify.parse(it["rel"] or it["path"], it["lkind"])
-            kind = "movie" if it["lkind"] == "movies" else info["kind"]
-            db.x("UPDATE items SET title=?, sort_title=?, year=?, title_key=?, edition=?, quality=?, kind=?, "
-                 "taken=COALESCE(?, taken) WHERE id=?",
-                 (info["title"], identify.sort_title(info["title"]), info["year"], info["title_key"], info["edition"],
-                  info["quality"], kind, info["taken"], it["id"]))
+            f = identify.fields(info)
+            db.x(f"UPDATE items SET {', '.join(k + '=?' for k in f)}, taken=COALESCE(?, taken) WHERE id=?",
+                 (*f.values(), info["taken"], it["id"]))
             catalog.index(it["id"])
         db.set_meta("identify", str(identify.VERSION))
+
+    def backfill() -> None:
+        """Bring items made by an older version up to date: low-speed versions and disk figures."""
+        stop.wait(5)
+        for it in db.q("SELECT id, kind, stages, disk FROM items WHERE missing=0"):
+            if stop.is_set():
+                return
+            if it["kind"] != "photo" and s.ladder and "package" in jload(it["stages"], {}) \
+                    and "ladder" not in jload(it["stages"], {}) \
+                    and not db.val("SELECT 1 FROM jobs WHERE item_id=? AND stage='ladder'", (it["id"],)):
+                queue.enqueue(it["id"], "ladder")
+            if not it["disk"]:
+                try:
+                    pipeline.measure(it["id"])
+                except Exception:  # noqa: BLE001
+                    pass
 
     def scan_all() -> None:
         for lib in db.q("SELECT * FROM libraries"):
@@ -202,6 +261,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 scanner.scan(lib)
             except Exception:
                 log.exception("scan of %s failed", lib["name"])
+
+    def trash_loop() -> None:
+        """Delete for good what has been in the trash longer than SURFLEX_TRASH_DAYS."""
+        stop.wait(20)
+        while not stop.is_set():
+            try:
+                n = trash.purge_due()
+                if n:
+                    log.info("emptied %d old trash entries", n)
+            except Exception:
+                log.exception("emptying the trash failed")
+            stop.wait(3600)
 
     def scan_loop() -> None:
         stop.wait(3)
@@ -217,7 +288,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         reidentify()
         if s.workers:
             queue.start()
+            threading.Thread(target=backfill, name="surflex-backfill", daemon=True).start()
             threading.Thread(target=scan_loop, name="surflex-scan", daemon=True).start()
+            threading.Thread(target=trash_loop, name="surflex-trash", daemon=True).start()
         yield
         stop.set()
         queue.shutdown()
@@ -226,6 +299,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                   openapi_url="/api/openapi.json", redoc_url=None)
     app.state.settings, app.state.db, app.state.auth, app.state.queue = s, db, auth, queue
     app.state.scanner, app.state.catalog, app.state.pipeline = scanner, catalog, pipeline
+    app.state.trash = trash
 
     @app.exception_handler(SurflexError)
     async def _err(request: Request, exc: SurflexError) -> JSONResponse:
@@ -433,9 +507,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/v1/browse")
     def browse(kind: str = "movie", genre: str | None = None, sort: str = "added",
                ctx: Ctx = Depends(who)) -> list[dict[str, Any]]:
-        if kind not in ("movie", "video", "photo"):
-            raise Invalid("kind must be movie, video or photo")
+        if kind not in ("movie", "show", "video", "photo"):
+            raise Invalid("kind must be movie, show, video or photo")
         return catalog.browse(ctx.user, kind, genre, sort)
+
+    @app.get("/api/v1/shows/{key}")
+    def show(key: str, ctx: Ctx = Depends(who)) -> dict[str, Any]:
+        out = catalog.show(ctx.user, key)
+        if ctx.admin:
+            out["trash_days"] = s.trash_days
+        return out
 
     @app.get("/api/v1/genres")
     def genres(ctx: Ctx = Depends(who)) -> list[dict[str, Any]]:
@@ -458,6 +539,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         out = catalog.detail(ctx.user, item_id)
         if not ctx.admin:
             out.pop("path_name", None)
+        else:
+            out["trash_days"] = s.trash_days
         return out
 
     @app.get("/api/v1/items/{item_id}/play")
@@ -482,6 +565,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "trick": ({**trick, "base": base + "trick/"} if trick else None),
             "resume": 0 if p.get("finished") else (p.get("position") or 0),
             "backdrop": catalog.card(it)["backdrop"], "accent": it["accent"],
+            "series": it["series"], "show": it["series_key"] or None, "season": it["season"], "episode": it["episode"],
+            "next": catalog.next_episode(ctx.user, it),
+            "versions": [{"height": r["height"], "name": r["name"]}
+                         for r in (stages.get("ladder") or {}).get("rungs") or []],
         }
 
     @app.post("/api/v1/items/{item_id}/progress")
@@ -536,14 +623,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fields["overview_src"] = "user"
         if body.genres is not None:
             fields["genres"] = jdump([g.strip()[:30] for g in body.genres if g.strip()][:5])
-        if body.kind is not None:
-            if body.kind not in ("movie", "video") or it["kind"] == "photo":
-                raise Invalid("kind must be movie or video")
+        if body.kind is not None and body.kind != it["kind"]:
+            if body.kind not in ("movie", "episode", "video") or it["kind"] == "photo":
+                raise Invalid("kind must be movie, episode or video")
             fields["kind"] = body.kind
-            if body.kind == "movie" and not it["title_key"]:
+            if body.kind == "movie":
                 from .identify import title_key
                 fields["title_key"] = title_key(fields.get("title", it["title"]), fields.get("year", it["year"]))
-        locked |= {k for k in fields if k in ("title", "year", "overview", "genres", "kind")}
+        kind = fields.get("kind", it["kind"])
+        if kind == "episode":
+            from .identify import title_key
+            series = (body.series if body.series is not None else it["series"]).strip()[:200]
+            if not series:
+                raise Invalid("An episode needs the name of its series.")
+            season = body.season if body.season is not None else (it["season"] or 1)
+            episode = body.episode if body.episode is not None else (it["episode"] or 1)
+            if season < 0 or episode < 0:
+                raise Invalid("Season and episode can't be negative.")
+            key = title_key(series, None).rstrip("|")
+            fields.update(series=series, series_key=key, season=season, episode=episode,
+                          title_key=f"{key}|s{season}e{episode}")
+        elif it["kind"] == "episode":
+            fields.update(series="", series_key="", season=None, episode=None)
+        locked |= {k for k in fields if k in ("title", "year", "overview", "genres", "kind", "series", "season",
+                                              "episode")}
         locked -= set(body.unlock or [])
         fields["locked"] = jdump(sorted(locked))
         fields["updated"] = now()
@@ -560,25 +663,135 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         auth.log(ctx.user["id"], "reprocessed", f"{it['title']} from {body.stage or 'the start'}")
         return {"ok": True}
 
+    # ------------------------------------------------------------------ trash (admins)
+
+    def trash_label(it: dict[str, Any]) -> tuple[str, str]:
+        if it["kind"] == "episode":
+            return it["series"] or it["title"], f"S{it['season'] or 1} E{it['episode'] or '?'} · {it['title']}"
+        return it["title"], str(it["year"] or "")
+
+    @app.post("/api/v1/items/{item_id}/trash")
+    def item_trash(item_id: str, body: TrashIn | None = None, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        it = catalog.get(ctx.user, item_id)
+        items = [it]
+        if (body is None or body.scope == "title") and it["kind"] in ("movie", "episode") and it["title_key"]:
+            items = [v for v in db.q("SELECT * FROM items WHERE title_key=? AND missing=0 AND kind=?",
+                                     (it["title_key"], it["kind"])) if catalog.can_see(ctx.user, v["id"])] or [it]
+        title, sub_ = trash_label(it)
+        out = trash.put(items, it["kind"], title, sub_, ctx.user["id"])
+        auth.log(ctx.user["id"], "moved to the trash", f"{title} ({len(items)} file{'s' if len(items) > 1 else ''})")
+        return out
+
+    @app.post("/api/v1/shows/{key}/trash")
+    def show_trash(key: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        lw, la = catalog._libs_sql(ctx.user)
+        eps = db.q(f"SELECT * FROM items WHERE kind='episode' AND series_key=? AND missing=0 AND {lw}", (key, *la))
+        if not eps:
+            raise NotFound("No such show.")
+        seasons = sorted({e["season"] or 1 for e in eps})
+        sub_ = f"{len(eps)} episode{'s' if len(eps) > 1 else ''}" + \
+            (f" · {len(seasons)} seasons" if len(seasons) > 1 else f" · season {seasons[0]}")
+        out = trash.put(eps, "show", eps[0]["series"], sub_, ctx.user["id"])
+        auth.log(ctx.user["id"], "moved to the trash", f"{eps[0]['series']} ({len(eps)} episodes)")
+        return out
+
+    @app.get("/api/v1/admin/trash")
+    def trash_list(ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        return {"entries": trash.list(), **trash.summary()}
+
+    @app.post("/api/v1/admin/trash/{entry_id}/restore")
+    def trash_restore(entry_id: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        e = db.one("SELECT title FROM trash WHERE id=?", (entry_id,))
+        out = trash.restore(entry_id)
+        auth.log(ctx.user["id"], "restored from the trash", e["title"] if e else entry_id)
+        return out
+
+    @app.delete("/api/v1/admin/trash/{entry_id}")
+    def trash_purge(entry_id: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        out = trash.purge(entry_id)
+        auth.log(ctx.user["id"], "deleted for good", out["title"])
+        return out
+
+    @app.delete("/api/v1/admin/trash")
+    def trash_empty(ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        n, freed = 0, 0
+        for e in db.q("SELECT id FROM trash"):
+            freed += trash.purge(e["id"])["freed"]
+            n += 1
+        auth.log(ctx.user["id"], "emptied the trash", f"{n} titles")
+        return {"deleted": n, "freed": freed}
+
     # ------------------------------------------------------------------ uploads (admins)
 
+    def upload_lib(library_id: str | None) -> dict[str, Any] | None:
+        if library_id:
+            return db.one("SELECT * FROM libraries WHERE id=?", (library_id,))
+        return db.one("SELECT * FROM libraries WHERE path=?", (str(s.uploads),))
+
     def upload_path(up: dict[str, Any]) -> Path:
+        # Half-uploaded files sit in a hidden folder inside the library they go to, so finishing is a rename.
+        lib = upload_lib(up.get("library_id"))
+        if up.get("library_id") and lib:
+            return Path(lib["path"]) / ".surflex-incoming" / up["id"]
         return s.uploads / ".incoming" / up["id"]
+
+    def upload_folder(lib: dict[str, Any], folder: str) -> Path:
+        root = Path(lib["path"]).resolve()
+        p = (root / folder).resolve() if folder else root
+        if p != root and root not in p.parents:
+            raise Invalid("That folder isn't inside the library.")
+        if any(part.startswith(".") for part in p.relative_to(root).parts):
+            raise Invalid("Pick a folder that isn't hidden.")
+        return p
+
+    @app.get("/api/v1/uploads/targets")
+    def upload_targets(ctx: Ctx = Depends(admin)) -> list[dict[str, Any]]:
+        """Where an upload can go: each library the server can write to, and its folders one level down."""
+        out = []
+        for lib in db.q("SELECT * FROM libraries ORDER BY created"):
+            root = Path(lib["path"])
+            is_up = lib["path"] == str(s.uploads)
+            if not root.is_dir() or not os.access(root, os.W_OK):
+                continue
+            access = lib["access"] if lib["access"] in ("everyone", "admins") else "some"
+            out.append({"library": None if is_up else lib["id"], "folder": "", "label": lib["name"],
+                        "access": access, "uploads": is_up})
+            if is_up:
+                continue
+            try:
+                subs = sorted((d for d in root.iterdir() if d.is_dir() and not d.name.startswith(".")
+                               and os.access(d, os.W_OK)), key=lambda d: d.name.lower())
+            except OSError:
+                subs = []
+            for d in subs[:60]:
+                out.append({"library": lib["id"], "folder": d.name, "label": f"{lib['name']} / {d.name}",
+                            "access": access, "uploads": False})
+        return out
 
     @app.post("/api/v1/uploads")
     def upload_start(body: UploadIn, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
         from .identify import kind_for_ext
         name = Path(body.name).name.strip()
-        if not name or not kind_for_ext(name):
+        if not name or name.startswith(".") or not kind_for_ext(name):
             raise Invalid("Only video and photo files can be uploaded.")
-        free = shutil.disk_usage(s.uploads).free
+        lib = upload_lib(body.library)
+        if body.library and not lib:
+            raise NotFound("No such library.")
+        if body.library:
+            dest = upload_folder(lib, body.folder)
+            if not dest.is_dir() or not os.access(dest, os.W_OK):
+                raise Invalid("Surflex can't write to that folder. Pick another, or make the library writable.")
+        where = Path(lib["path"]) if body.library else s.uploads
+        free = shutil.disk_usage(where).free
         if body.size > free - 2 * 1024**3:
             raise Invalid("There isn't enough free space on the server for this file.")
         uid = secrets.token_hex(8)
-        db.x("INSERT INTO uploads(id, user_id, name, size, created) VALUES(?,?,?,?,?)",
-             (uid, ctx.user["id"], name[:200], body.size, now()))
-        (s.uploads / ".incoming").mkdir(parents=True, exist_ok=True)
-        upload_path({"id": uid}).touch()
+        row = {"id": uid, "library_id": body.library or None}
+        db.x("INSERT INTO uploads(id, user_id, name, size, created, library_id, folder) VALUES(?,?,?,?,?,?,?)",
+             (uid, ctx.user["id"], name[:200], body.size, now(), body.library or None,
+              body.folder.strip("/") if body.library else ""))
+        upload_path(row).parent.mkdir(parents=True, exist_ok=True)
+        upload_path(row).touch()
         return {"id": uid, "received": 0, "chunk": 16 * 1024 * 1024}
 
     @app.get("/api/v1/uploads/{upload_id}")
@@ -617,7 +830,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         f = upload_path(up)
         if not f.exists() or f.stat().st_size != up["size"]:
             raise Invalid("The upload isn't complete yet.")
-        folder = s.uploads / time.strftime("%Y-%m")
+        lib = upload_lib(up["library_id"])
+        if up["library_id"] and lib:
+            folder = upload_folder(lib, up["folder"])
+        else:
+            folder = s.uploads / time.strftime("%Y-%m")
         folder.mkdir(parents=True, exist_ok=True)
         dest = folder / up["name"]
         n = 1
@@ -625,12 +842,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             dest = folder / f"{Path(up['name']).stem} ({n}){Path(up['name']).suffix}"
             n += 1
         f.rename(dest)
+        try:
+            f.parent.rmdir()  # the hidden incoming folder, once nothing else is arriving
+        except OSError:
+            pass
         db.x("UPDATE uploads SET done=? WHERE id=?", (now(), upload_id))
-        lib = db.one("SELECT * FROM libraries WHERE path=?", (str(s.uploads),))
         from .identify import kind_for_ext
         iid = scanner.add(lib, dest) if lib and kind_for_ext(dest) else None
-        auth.log(ctx.user["id"], "uploaded", dest.name)
-        return {"ok": True, "item": iid, "name": dest.name}
+        auth.log(ctx.user["id"], "uploaded", f"{dest.name} to {lib['name'] if lib else 'Uploads'}")
+        return {"ok": True, "item": iid, "name": dest.name, "library": lib["name"] if lib else "Uploads"}
 
     # ------------------------------------------------------------------ server management (admins)
 
@@ -648,19 +868,89 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         load = os.getloadavg() if hasattr(os, "getloadavg") else (0, 0, 0)
         return {
             "version": __version__, "counts": {"movies": titles, "movie_files": counts.get("movie", 0),
+                                               "episodes": counts.get("episode", 0),
+                                               "shows": db.val("SELECT COUNT(DISTINCT series_key) FROM items WHERE "
+                                                               "kind='episode' AND missing=0", default=0),
                                                "videos": counts.get("video", 0), "photos": counts.get("photo", 0)},
             "hours": round(hours, 1), "media_bytes": media_bytes, "cache_bytes": cache_size(),
+            "storage": storage(media_bytes),
             "disk": {"total": du.total, "free": du.free}, "load": [round(x, 2) for x in load],
             "cpus": os.cpu_count(), "memory": meminfo(), "gpu": gpu_info(),
             "jobs": queue.counts(), "watching": watching,
             "users": db.val("SELECT COUNT(*) FROM users", default=0),
             "sessions": db.val("SELECT COUNT(*) FROM tokens WHERE kind='session' AND last_used > ?", (now() - 86400,), 0),
-            "ml": {"enabled": s.ml, "clip": vision.enabled, "clip_device": vision.device if vision.loaded else None,
+            "models": models_out(),
+            "ml": {"enabled": s.ml, "gpu_only": s.gpu_only, "gpu": gpu.cuda_ok(),
+                   "clip": vision.enabled, "clip_device": vision.device if vision.loaded else None,
                    "whisper": speech.enabled, "llm": s.llm if writer.enabled else None, "llm_ok": writer.ping(),
                    "tmdb": tmdb.enabled, "device_pref": s.device},
             "issues": db.val("SELECT COUNT(*) FROM items WHERE status='error' AND missing=0", default=0),
             "missing": db.val("SELECT COUNT(*) FROM items WHERE missing=1", default=0),
+            "trash": trash.summary(),
         }
+
+    CATCH_UP = {"clip": "vision", "whisper": "speech", "llm": "summary", "tmdb": "tmdb"}
+
+    def pending(stage: str) -> list[str]:
+        """Titles that never got this step (it was off or skipped), and could get it now."""
+        live = "missing=0 AND (playable=1 OR kind='photo')"
+        busy = "id NOT IN (SELECT item_id FROM jobs WHERE stage=? AND state IN ('queued','running','waiting'))"
+        where = {
+            # a TMDB match leaves its record; a search that found nothing is tried again
+            "tmdb": "kind='movie' AND tmdb IS NULL",
+            # pictures read leave a vector
+            "vision": "emb IS NULL",
+            # a transcript (from subtitles or from listening); files with no sound don't count
+            "speech": "kind<>'photo' AND audio<>'[]' AND id NOT IN (SELECT item_id FROM transcripts)",
+            # a written synopsis, unless TMDB or a person already wrote one
+            "summary": "kind<>'photo' AND overview_src=''",
+        }[stage]
+        return [r["id"] for r in db.q(f"SELECT id FROM items WHERE {live} AND {where} AND {busy}", (stage,))]
+
+    def models_out() -> dict[str, Any]:
+        c = cfg()
+        key = tmdb.key
+        src = "app" if c["tmdb_key"] else "env" if tmdb.env_key else None
+        return {
+            "clip": {"installed": vision.available, "on": c["clip"], "pending": len(pending("vision")) if vision.enabled else 0},
+            "whisper": {"installed": speech.available, "on": c["whisper"], "pending": len(pending("speech")) if speech.enabled else 0},
+            "llm": {"installed": writer.available, "on": c["llm"], "model": s.llm,
+                    "pending": len(pending("summary")) if writer.enabled else 0},
+            "tmdb": {"installed": True, "on": c["tmdb"], "has_key": bool(key),
+                     "key_hint": ("…" + key[-4:]) if key else "", "key_from": src,
+                     "pending": len(pending("tmdb")) if tmdb.enabled else 0},
+        }
+
+    _storage: dict[str, Any] = {"t": 0, "v": None}
+
+    def storage(media_bytes: int) -> dict[str, Any]:
+        """Where Surflex's disk space goes, by kind of file (walked at most every 5 minutes)."""
+        from .media import tree_size
+        if _storage["v"] is None or time.time() - _storage["t"] > 300:
+            parts = {"streams": 0, "ladder": 0, "pictures": 0, "subtitles": 0, "working": 0}
+            items_dir = s.cache / "items"
+            for d in (items_dir.iterdir() if items_dir.exists() else []):
+                if not d.is_dir():
+                    continue
+                for sub in d.iterdir():
+                    if sub.name == "hls" and sub.is_dir():
+                        for v in sub.iterdir():
+                            n = tree_size(v) if v.is_dir() else v.stat().st_size
+                            parts["ladder" if re.match(r"q\d+$", v.name) else "streams"] += n
+                    elif sub.name == "subs":
+                        parts["subtitles"] += tree_size(sub)
+                    else:
+                        parts["pictures"] += tree_size(sub) if sub.is_dir() else sub.stat().st_size
+            parts["working"] = tree_size(s.cache / "tmp")
+            data = tree_size(s.data)
+            models = tree_size(s.data / "models")
+            _storage.update(t=time.time(), v={**parts, "models": models, "database": data - models})
+        v = dict(_storage["v"])
+        v["originals"] = media_bytes
+        v["surflex"] = sum(v[k] for k in ("streams", "ladder", "pictures", "subtitles", "working", "models", "database"))
+        v["total"] = v["surflex"] + media_bytes
+        v["measured"] = _storage["t"]
+        return v
 
     _cache_size: dict[str, Any] = {"t": 0, "v": 0}
 
@@ -698,6 +988,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception:
             return None
 
+    @app.patch("/api/v1/admin/models")
+    def models_edit(body: ModelsIn, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        changes: dict[str, Any] = {k: v for k, v in body.model_dump(exclude_none=True).items() if k != "tmdb_key"}
+        if body.tmdb_key is not None:
+            key = body.tmdb_key.strip()
+            if key:
+                if len(key) < 16 or len(key) > 400 or any(ch.isspace() for ch in key):
+                    raise Invalid("That doesn't look like a TMDB key.")
+                try:
+                    tmdb.check(key)
+                except ValueError as e:
+                    raise Invalid(str(e)) from None
+                changes["tmdb"] = True
+            changes["tmdb_key"] = key
+        cfg_save(**changes)
+        if changes.get("clip") is False:
+            vision.unload()
+        said = ", ".join(f"{k} {'on' if v else 'off'}" for k, v in changes.items() if isinstance(v, bool))
+        if "tmdb_key" in changes:
+            said = (said + ", " if said else "") + ("saved a TMDB key" if changes["tmdb_key"] else "removed the TMDB key")
+        auth.log(ctx.user["id"], "changed the models", said)
+        return models_out()
+
+    @app.post("/api/v1/admin/models/{name}/catch-up")
+    def models_catch_up(name: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        stage = CATCH_UP.get(name)
+        if not stage:
+            raise NotFound("No such model.")
+        if not {"vision": vision, "speech": speech, "summary": writer, "tmdb": tmdb}[stage].enabled:
+            raise Invalid("Switch it on first.")
+        ids = pending(stage)
+        for iid in ids:
+            queue.enqueue(iid, stage, only=True)
+        auth.log(ctx.user["id"], "ran a model on existing titles", f"{name}: {len(ids)}")
+        return {"queued": len(ids)}
+
     @app.get("/api/v1/admin/libraries")
     def libs(ctx: Ctx = Depends(admin)) -> list[dict[str, Any]]:
         rows = db.q("SELECT l.*, (SELECT COUNT(*) FROM items i WHERE i.library_id=l.id AND i.missing=0) items, "
@@ -707,6 +1033,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             r["access"] = r["access"] if r["access"] in ("everyone", "admins") else jload(r["access"], [])
             r["scanning"] = r["id"] in scanner.running
             r["uploads"] = r["path"] == str(s.uploads)
+            r["writable"] = os.access(r["path"], os.W_OK)
         return rows
 
     def check_lib_path(path: str) -> str:
@@ -905,6 +1232,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ext = p.suffix.lower()
         headers = {"Cache-Control": "private, no-cache" if ext == ".m3u8" else "private, max-age=86400"}
         return FileResponse(p, media_type=MEDIA_TYPES.get(ext), headers=headers)
+
+    @app.get("/m/{tok}/trash/{entry_id}/{name}")
+    def trash_thumb(tok: str, entry_id: str, name: str):
+        user = signer.verify(tok)
+        if not user or user["role"] not in ("owner", "admin"):
+            return Response("Not found", status_code=404)
+        if not SAFE.match(entry_id) or name not in ("thumb.jpg", "thumb.webp"):
+            return Response("Not found", status_code=404)
+        p = s.cache / "trash" / entry_id / name
+        if not p.is_file():
+            return Response("Not found", status_code=404)
+        return FileResponse(p, media_type=MEDIA_TYPES.get(p.suffix), headers={"Cache-Control": "private, max-age=86400"})
 
     # ------------------------------------------------------------------ web app
 

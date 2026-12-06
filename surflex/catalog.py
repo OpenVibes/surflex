@@ -14,7 +14,7 @@ import numpy as np
 
 from .db import DB, NotFound, jload, now
 from .ml import Vision
-from .pipeline import LABELS, from_blob, stages_for
+from .pipeline import FILMS, LABELS, from_blob, stages_for
 
 RES = [(2000, "4K"), (1400, "1440p"), (1000, "1080p"), (700, "720p"), (0, "SD")]
 
@@ -30,8 +30,9 @@ def res_label(w: int | None, h: int | None) -> str:
 
 
 class Catalog:
-    def __init__(self, db: DB, vision: Vision):
+    def __init__(self, db: DB, vision: Vision, cache_dir: Any = None):
         self.db = db
+        self.cache_dir = cache_dir
         self.vision = vision
         self._vec_lock = threading.Lock()
         self._frames: tuple[float, np.ndarray, list[tuple[str, float, str]]] | None = None
@@ -53,12 +54,12 @@ class Catalog:
 
     def get(self, user: dict[str, Any], item_id: str) -> dict[str, Any]:
         it = self.db.one("SELECT * FROM items WHERE id=?", (item_id,))
-        if not it or it["library_id"] not in self.libraries_for(user):
+        if not it or it["missing"] == 2 or it["library_id"] not in self.libraries_for(user):
             raise NotFound("Not found.")
         return it
 
     def can_see(self, user: dict[str, Any], item_id: str) -> bool:
-        lib = self.db.val("SELECT library_id FROM items WHERE id=?", (item_id,))
+        lib = self.db.val("SELECT library_id FROM items WHERE id=? AND missing<>2", (item_id,))
         return bool(lib) and lib in self.libraries_for(user)
 
     # ------------------------------------------------------------------ search index
@@ -71,6 +72,8 @@ class Catalog:
         words = jload(it["tags"], []) + jload(it["genres"], []) + jload(it["keywords"], []) + \
             [p["name"] for p in jload(it["people"], [])] + [it["mood"] or "", it["edition"] or ""]
         title = f"{it['title']} {it['year'] or ''}"
+        if it["kind"] == "episode":
+            title = f"{it['series']} {it['title']} S{it['season']}E{it['episode']} {it['year'] or ''}"
         self.db.x("INSERT INTO fts_items(item_id, title, overview, tags) VALUES(?,?,?,?)",
                   (item_id, title, it["overview"] or "", " ".join(words)))
 
@@ -106,6 +109,8 @@ class Catalog:
             "progress": round(position / dur, 4) if dur and position else 0,
             "finished": bool((prog or {}).get("finished")), "versions": versions,
             "taken": it["taken"], "width": it["width"], "height": it["height"], "added": it["added"],
+            "series": it["series"], "show": it["series_key"] or None, "season": it["season"], "episode": it["episode"],
+            "disk": it["disk"],
         }
 
     def _progress_map(self, user: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -124,7 +129,7 @@ class Catalog:
         groups: dict[str, list[dict[str, Any]]] = {}
         order: list[str] = []
         for it in items:
-            key = it["title_key"] if it["kind"] == "movie" and it["title_key"] else it["id"]
+            key = it["title_key"] if it["kind"] in FILMS and it["title_key"] else it["id"]
             if key not in groups:
                 groups[key] = []
                 order.append(key)
@@ -140,6 +145,79 @@ class Catalog:
         prog = prog if prog is not None else self._progress_map(user)
         pairs = self.group(items) if grouped else [(i, 1) for i in items]
         return [self.card(it, prog.get(it["id"]), n) for it, n in pairs]
+
+    # ------------------------------------------------------------------ shows (episodes grouped by series)
+
+    def show_card(self, user: dict[str, Any], key: str, eps: list[dict[str, Any]], prog: dict) -> dict[str, Any]:
+        """One card for a whole series. Its picture comes from the newest episode that has one."""
+        eps = [e for e, _ in self.group(eps)]
+        newest = max(eps, key=lambda e: e["added"] or 0)
+        art_ep = next((e for e in sorted(eps, key=lambda e: -(e["added"] or 0))
+                       if jload(e["art"], {}).get("still") or jload(e["art"], {}).get("backdrop")), newest)
+        c = self.card(art_ep, None)
+        nxt = self.up_next(eps, prog)
+        seasons = sorted({e["season"] or 1 for e in eps})
+        genres: dict[str, int] = {}
+        for e in eps:
+            for g in jload(e["genres"], []):
+                genres[g] = genres.get(g, 0) + 1
+        c.update({
+            "id": nxt["id"] if nxt else art_ep["id"], "kind": "show", "show": key, "title": art_ep["series"],
+            "series": art_ep["series"], "episodes": len(eps), "seasons": len(seasons),
+            "year": min((e["year"] for e in eps if e["year"]), default=None),
+            "genres": [g for g, _ in sorted(genres.items(), key=lambda x: -x[1])][:3],
+            "added": newest["added"], "new_episode": (now() - (newest["added"] or 0)) < 7 * 86400 and len(eps) > 1,
+            "progress": 0, "finished": False, "edition": "", "duration": None,
+            "next": {"id": nxt["id"], "season": nxt["season"], "episode": nxt["episode"], "title": nxt["title"]}
+            if nxt else None,
+            "disk": sum(e["disk"] or 0 for e in eps),
+        })
+        return c
+
+    def up_next(self, eps: list[dict[str, Any]], prog: dict) -> dict[str, Any] | None:
+        """The episode to play: the one in progress, else the one after the last watched, else the first."""
+        order = sorted(eps, key=lambda e: (e["season"] or 0, e["episode"] or 0))
+        playable = [e for e in order if e["playable"]] or order
+        if not playable:
+            return None
+        touched = [(prog[e["id"]]["updated"] or 0, i, e) for i, e in enumerate(playable) if e["id"] in prog]
+        if not touched:
+            return playable[0]
+        _, i, last = max(touched, key=lambda x: x[0])
+        if not prog[last["id"]]["finished"]:
+            return last
+        return playable[i + 1] if i + 1 < len(playable) else playable[0]
+
+    def shows(self, user: dict[str, Any], sort: str = "added", prog: dict | None = None) -> list[dict[str, Any]]:
+        prog = prog if prog is not None else self._progress_map(user)
+        by: dict[str, list[dict[str, Any]]] = {}
+        for e in self._items(user, "kind='episode' AND series_key<>''", limit=20000):
+            by.setdefault(e["series_key"], []).append(e)
+        cards = [self.show_card(user, k, v, prog) for k, v in by.items()]
+        if sort == "title":
+            cards.sort(key=lambda c: (c["title"] or "").lower())
+        elif sort == "year":
+            cards.sort(key=lambda c: -(c["year"] or 0))
+        else:
+            cards.sort(key=lambda c: -(c["added"] or 0))
+        return cards
+
+    def show(self, user: dict[str, Any], key: str) -> dict[str, Any]:
+        prog = self._progress_map(user)
+        eps = self._items(user, "kind='episode' AND series_key=?", (key,), order="season, episode, quality DESC",
+                          limit=5000)
+        if not eps:
+            raise NotFound("No such show.")
+        out = self.show_card(user, key, eps, prog)
+        seasons: dict[int, list[dict[str, Any]]] = {}
+        for e, n in self.group(eps):
+            c = self.card(e, prog.get(e["id"]), n)
+            c["position"] = (prog.get(e["id"]) or {}).get("position") or 0
+            seasons.setdefault(e["season"] or 1, []).append(c)
+        out["season_list"] = [{"season": k, "episodes": sorted(v, key=lambda c: c["episode"] or 0)}
+                              for k, v in sorted(seasons.items())]
+        out["overview"] = next((e["overview"] for e in eps if e["overview"]), "")
+        return out
 
     # ------------------------------------------------------------------ home
 
@@ -165,6 +243,10 @@ class Catalog:
 
         if movies:
             rows.append({"id": "new", "title": "New on Surflex", "items": self.cards(user, movies[:24], prog)})
+
+        shows = self.shows(user, prog=prog)
+        if shows:
+            rows.append({"id": "shows", "title": "TV shows", "items": shows[:24]})
 
         picks = self.for_you(user, movies, prog)
         if picks:
@@ -254,6 +336,8 @@ class Catalog:
 
     def similar(self, user, it: dict[str, Any], n: int = 12) -> list[dict[str, Any]]:
         v = self._vec(it)
+        if it["kind"] == "episode":
+            return []
         pool = self._items(user, "kind=? AND id<>? AND title_key<>?", (it["kind"], it["id"], it["title_key"] or "-"))
         genres = set(jload(it["genres"], []))
         scored = []
@@ -273,6 +357,8 @@ class Catalog:
                ) -> list[dict[str, Any]]:
         order = {"added": "added DESC", "title": "sort_title ASC", "year": "COALESCE(year,0) DESC, sort_title",
                  "taken": "COALESCE(taken, added) DESC", "length": "COALESCE(duration,0) DESC"}.get(sort, "added DESC")
+        if kind == "show":
+            return self.shows(user, sort)
         items = self._items(user, "kind=?", (kind,), order=order, limit=5000)
         if genre:
             items = [i for i in items if genre in jload(i["genres"], [])]
@@ -291,7 +377,7 @@ class Catalog:
         out = self.card(it, prog.get(it["id"]))
         p = prog.get(it["id"]) or {}
         versions = []
-        if it["kind"] == "movie" and it["title_key"]:
+        if it["kind"] in FILMS and it["title_key"]:
             for v in self.db.q("SELECT * FROM items WHERE title_key=? AND missing=0 ORDER BY quality DESC", (it["title_key"],)):
                 if self.can_see(user, v["id"]):
                     versions.append({"id": v["id"], "edition": v["edition"] or "Original",
@@ -318,8 +404,45 @@ class Catalog:
                           **(next((j for j in reversed(jobs) if j["stage"] == s), {"state": "waiting"}))}
                          for s in stages_for(it["kind"])],
             "similar": self.cards(user, self.similar(user, it, 12), prog) if it["kind"] != "photo" else [],
+            "storage": self.item_storage(it),
+            "next_episode": self.next_episode(user, it),
         })
         return out
+
+    def next_episode(self, user: dict[str, Any], it: dict[str, Any]) -> dict[str, Any] | None:
+        if it["kind"] != "episode" or not it["series_key"]:
+            return None
+        rows = self._items(user, "kind='episode' AND series_key=? AND playable=1 AND "
+                                 "(season > ? OR (season = ? AND episode > ?))",
+                           (it["series_key"], it["season"] or 0, it["season"] or 0, it["episode"] or 0),
+                           order="season, episode, quality DESC", limit=1)
+        if not rows:
+            return None
+        n = rows[0]
+        return {"id": n["id"], "season": n["season"], "episode": n["episode"], "title": n["title"],
+                "card": self.card(n)["card"]}
+
+    def item_storage(self, it: dict[str, Any]) -> dict[str, Any]:
+        """What this title takes on the server: the original file, plus Surflex's own copies."""
+        from .media import tree_size
+        from pathlib import Path
+        d = Path(self.cache_dir) / "items" / it["id"] if self.cache_dir else None
+        parts = {"streams": 0, "ladder": 0, "pictures": 0, "subtitles": 0}
+        if d and d.exists():
+            for sub in d.iterdir():
+                if sub.name == "hls" and sub.is_dir():
+                    for v in sub.iterdir():
+                        n = tree_size(v) if v.is_dir() else v.stat().st_size
+                        parts["ladder" if re.match(r"q\d+$", v.name) else "streams"] += n
+                elif sub.name == "subs":
+                    parts["subtitles"] += tree_size(sub)
+                else:
+                    parts["pictures"] += tree_size(sub) if sub.is_dir() else sub.stat().st_size
+        rungs = (jload(it["stages"], {}).get("ladder") or {}).get("rungs") or []
+        return {"original": it["size"] or 0, **parts, "surflex": sum(parts.values()),
+                "total": (it["size"] or 0) + sum(parts.values()),
+                "versions": [{"name": r["name"], "bytes": r["bytes"], "kbps": round((r.get("average") or r.get("bandwidth") or 0) / 1000)}
+                             for r in rungs]}
 
     # ------------------------------------------------------------------ search
 
@@ -342,7 +465,16 @@ class Catalog:
                 "SELECT item_id FROM fts_items WHERE fts_items MATCH ? ORDER BY bm25(fts_items, 0, 6, 1, 2) LIMIT 80", (fq,))]
             items = [self.db.one("SELECT * FROM items WHERE id=? AND missing=0", (i,)) for i in ids]
             items = [i for i in items if i and i["library_id"] in allowed]
-            out["titles"] = self.cards(user, [i for i in items if i["kind"] != "photo"], prog)
+            titles, seen = [], set()
+            for c in self.cards(user, [i for i in items if i["kind"] != "photo"], prog):
+                if c["kind"] == "episode" and c["show"]:
+                    if c["show"] in seen:
+                        continue
+                    seen.add(c["show"])
+                    eps = self._items(user, "kind='episode' AND series_key=?", (c["show"],), limit=5000)
+                    c = self.show_card(user, c["show"], eps, prog)
+                titles.append(c)
+            out["titles"] = titles
             out["photos"] = self.cards(user, [i for i in items if i["kind"] == "photo"], prog, False)[:40]
         # spoken lines: match the words in order when the query has several
         words = re.findall(r"\w+", q.lower())[:8]
@@ -365,7 +497,7 @@ class Catalog:
         return out
 
     def _frame_matrix(self) -> tuple[np.ndarray, list[tuple[str, float, str]]]:
-        stamp = self.db.val("SELECT COUNT(*) || ':' || COALESCE(MAX(updated),0) FROM items WHERE emb IS NOT NULL", default="0")
+        stamp = self.db.val("SELECT COUNT(*) || ':' || COALESCE(MAX(updated),0) || ':' || SUM(missing) FROM items WHERE emb IS NOT NULL", default="0")
         with self._vec_lock:
             if self._frames and self._frames[0] == stamp:
                 return self._frames[1], self._frames[2]
@@ -426,7 +558,7 @@ class Catalog:
         finished = 0
         if dur:
             left = dur - position
-            finished = 1 if position / dur > 0.95 or (it["kind"] == "movie" and dur > 1800 and left < 240) else 0
+            finished = 1 if position / dur > 0.95 or (it["kind"] in FILMS and dur > 1500 and left < 180) else 0
         self.db.x("INSERT INTO progress(user_id, item_id, position, duration, finished, plays, updated) "
                   "VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id, item_id) DO UPDATE SET position=excluded.position, "
                   "duration=excluded.duration, finished=MAX(progress.finished * (excluded.position > 30), excluded.finished), "

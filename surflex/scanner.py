@@ -108,19 +108,18 @@ class Scanner:
         if existing:
             self.db.x("UPDATE items SET missing=0 WHERE id=?", (existing["id"],))
             return existing["id"]
-        iid = item_id(sp)
+        iid, n = item_id(sp), 1
+        while self.db.val("SELECT 1 FROM items WHERE id=?", (iid,)):  # the old one is in the trash
+            iid, n = item_id(f"{sp}#{n}"), n + 1
         info = identify.parse(p.relative_to(lib["path"]) if p.is_relative_to(lib["path"]) else p, lib["kind"])
-        kind = info["kind"]
-        if lib["kind"] == "movies":
-            kind = "movie"
-        self.db.x(
-            "INSERT INTO items(id, library_id, kind, path, rel, size, mtime, title, sort_title, year, title_key, edition, "
-            "quality, taken, status, added, updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(path) DO UPDATE SET missing=0, size=excluded.size, mtime=excluded.mtime",
-            (iid, lib["id"], kind, sp, str(p.relative_to(lib["path"])) if p.is_relative_to(lib["path"]) else p.name,
-             st.st_size, st.st_mtime, info["title"], identify.sort_title(info["title"]), info["year"],
-             info["title_key"], info["edition"], info["quality"], info["taken"] or (st.st_mtime if kind != "movie" else None),
-             "new", now(), now()))
+        f = identify.fields(info)  # parse() already applies the library's kind
+        f.update(id=iid, library_id=lib["id"], path=sp, size=st.st_size, mtime=st.st_mtime, status="new",
+                 rel=str(p.relative_to(lib["path"])) if p.is_relative_to(lib["path"]) else p.name,
+                 taken=info["taken"] or (st.st_mtime if f["kind"] == "video" else None), added=now(), updated=now())
+        cols = ", ".join(f)
+        self.db.x(f"INSERT INTO items({cols}) VALUES({', '.join('?' * len(f))}) "
+                  "ON CONFLICT(path) DO UPDATE SET missing=0, size=excluded.size, mtime=excluded.mtime",
+                  tuple(f.values()))
         self.on_index(iid)
         self.on_new(iid)
         return iid

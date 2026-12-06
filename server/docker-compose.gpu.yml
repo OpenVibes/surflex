@@ -1,14 +1,22 @@
-# Use an NVIDIA GPU for CLIP and Whisper. Needs the NVIDIA Container Toolkit on the host.
-#   SURFLEX_TORCH_INDEX=https://download.pytorch.org/whl/cu128 \
+# Use an NVIDIA GPU: CLIP and Whisper on CUDA, and the low-speed versions encoded with NVENC.
+# Needs the NVIDIA Container Toolkit on the host. Either run
 #   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+# or put this line in server/.env so every compose command (and deploy.sh) uses it:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+# Anything that fails on the GPU (for example out of memory) falls back to the CPU, unless SURFLEX_GPU_ONLY=on:
+# then it waits for the GPU and is retried every two minutes.
 services:
   api:
+    build:
+      args:
+        TORCH_INDEX: ${SURFLEX_TORCH_INDEX:-https://download.pytorch.org/whl/cu128}
     environment:
-      SURFLEX_DEVICE: cuda
+      SURFLEX_DEVICE: auto
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
     deploy:
       resources:
         reservations:
           devices:
             - driver: nvidia
               count: 1
-              capabilities: [gpu]
+              capabilities: [gpu, compute, video, utility]

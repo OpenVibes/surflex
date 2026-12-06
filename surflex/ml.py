@@ -16,6 +16,7 @@ from typing import Any, Callable, Iterable
 import numpy as np
 
 from .config import Settings
+from . import gpu
 
 log = logging.getLogger("surflex.ml")
 
@@ -86,9 +87,10 @@ class Vision:
         self._text_cache: dict[str, np.ndarray] = {}
         self.device = "cpu"
         self.error: str | None = None
+        self.on: Any = lambda: True  # the switch on the Server page
 
     @property
-    def enabled(self) -> bool:
+    def available(self) -> bool:
         if not self.s.ml:
             return False
         try:
@@ -97,6 +99,24 @@ class Vision:
             return True
         except Exception:
             return False
+
+    @property
+    def enabled(self) -> bool:
+        return self.available and bool(self.on())
+
+    def unload(self) -> None:
+        """Free its memory (and GPU memory) when it's switched off."""
+        with self._lock:
+            if self._model is None:
+                return
+            self._model = self._pre = self._tok = None
+            self._text_cache.clear()
+        try:
+            import torch  # type: ignore
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
 
     @property
     def loaded(self) -> bool:
@@ -108,11 +128,23 @@ class Vision:
         import open_clip  # type: ignore
         import torch  # type: ignore
         torch.set_num_threads(max(2, min(8, (os.cpu_count() or 4) // 2)))
-        self.device = pick_device(self.s.device)
+        if self.s.gpu_only and not gpu.cuda_ok():
+            raise gpu.NeedGPU("no GPU for CLIP")
+        self.device = "cuda" if self.s.gpu_only else pick_device(self.s.device)
         cache = self.s.data / "models" / "clip"
         cache.mkdir(parents=True, exist_ok=True)
         model, _, pre = open_clip.create_model_and_transforms(self.NAME, pretrained=self.WEIGHTS, cache_dir=str(cache))
-        model.eval().to(self.device)
+        try:
+            model.eval().to(self.device)
+        except Exception as e:
+            if self.s.gpu_only:
+                gpu.free_cache()
+                raise gpu.NeedGPU(f"couldn't load CLIP on the GPU ({e})") from e
+            if self.device == "cpu":
+                raise
+            log.warning("CLIP couldn't use the GPU (%s), using the CPU", e)
+            self.device = "cpu"
+            model.eval().to("cpu")
         self._model, self._pre, self._tok = model, pre, open_clip.get_tokenizer(self.NAME)
         log.info("CLIP loaded on %s", self.device)
 
@@ -128,25 +160,43 @@ class Vision:
                 for p in paths[i:i + batch]:
                     with Image.open(p) as im:
                         ims.append(self._pre(im.convert("RGB")))
-                x = torch.stack(ims).to(self.device)
-                with torch.no_grad():
-                    f = self._model.encode_image(x).float().cpu().numpy()
+                x = torch.stack(ims)
+                f = self._gpu_or_cpu(lambda: self._model.encode_image(x.to(self.device)))
                 out.append(normalize(f))
         return np.concatenate(out) if out else np.zeros((0, 512), np.float32)
 
     def texts(self, texts: list[str]) -> np.ndarray:
-        import torch  # type: ignore
         missing = [t for t in texts if t not in self._text_cache]
         if missing:
             with self._lock:
                 self._load()
-                with torch.no_grad():
-                    f = self._model.encode_text(self._tok(missing).to(self.device)).float().cpu().numpy()
+                tok = self._tok(missing)
+                f = self._gpu_or_cpu(lambda: self._model.encode_text(tok.to(self.device)))
             for t, v in zip(missing, normalize(f)):
                 self._text_cache[t] = v
                 if len(self._text_cache) > 2000:
                     self._text_cache.pop(next(iter(self._text_cache)))
         return np.stack([self._text_cache[t] for t in texts])
+
+    def _gpu_or_cpu(self, fn) -> np.ndarray:
+        """Runs fn under no_grad; if the GPU fails (usually out of memory, the GPU is shared with
+        Ollama and other apps), moves the model to the CPU for good and runs it again."""
+        import torch  # type: ignore
+        try:
+            with torch.no_grad():
+                return fn().float().cpu().numpy()
+        except Exception as e:
+            if self.s.gpu_only and (gpu.out_of_memory(e) or not gpu.cuda_ok()):
+                gpu.free_cache()
+                raise gpu.NeedGPU(f"the GPU is busy or gone ({e})") from e
+            if self.device == "cpu" or self.s.gpu_only:
+                raise
+            log.warning("CLIP on the GPU failed (%s), moving it to the CPU", e)
+            self.device = "cpu"
+            self._model.to("cpu")
+            torch.cuda.empty_cache()
+            with torch.no_grad():
+                return fn().float().cpu().numpy()
 
     # ------------------------------------------------------------------ zero-shot helpers
 
@@ -199,9 +249,10 @@ class Speech:
         self._lock = threading.Lock()
         self._models: dict[str, Any] = {}
         self.device = "cpu"
+        self.on: Any = lambda: True  # the switch on the Server page
 
     @property
-    def enabled(self) -> bool:
+    def available(self) -> bool:
         if not self.s.ml:
             return False
         try:
@@ -210,10 +261,16 @@ class Speech:
         except Exception:
             return False
 
-    def _model(self, task: str):
+    @property
+    def enabled(self) -> bool:
+        return self.available and bool(self.on())
+
+    def _model(self, task: str, cpu: bool = False):
         from faster_whisper import WhisperModel  # type: ignore
+        if self.s.gpu_only and not gpu.cuda_ok():
+            raise gpu.NeedGPU("no GPU for Whisper")
         cuda = False
-        if self.s.device in ("auto", "cuda"):
+        if (self.s.device in ("auto", "cuda") or self.s.gpu_only) and not cpu:
             try:
                 import ctranslate2  # type: ignore
                 cuda = ctranslate2.get_cuda_device_count() > 0
@@ -237,27 +294,49 @@ class Speech:
 
     def transcribe(self, wav: Path, duration: float, english: bool,
                    report: Callable[[float], None] | None = None) -> tuple[str, list[list]]:
-        """Returns (language, cues). With english=True, speech in another language is translated."""
+        """Returns (language, cues). With english=True, speech in another language is translated.
+        On the GPU, a failure (usually out of memory: the GPU is shared with Ollama and other apps)
+        reruns this file on the CPU; the next file tries the GPU again."""
         with self._lock:
-            model = self._model("transcribe")
             audio = _load_wav(wav)
-            segments, info = model.transcribe(audio, task="transcribe", vad_filter=True,
+            try:
+                return self._run(audio, duration, english, report, cpu=False)
+            except gpu.NeedGPU:
+                raise
+            except Exception as e:
+                if self.s.gpu_only:
+                    self._models.clear()
+                    if gpu.out_of_memory(e) or not gpu.cuda_ok() or "cuda" in str(e).lower():
+                        raise gpu.NeedGPU(f"the GPU is busy or gone ({e})") from e
+                    raise
+                if self.device == "cpu":
+                    raise
+                log.warning("Whisper on the GPU failed (%s), redoing this file on the CPU", e)
+                self._models.clear()
+                return self._run(audio, duration, english, report, cpu=True)
+            finally:
+                if self.device == "cuda":
+                    self._models.clear()  # give the GPU memory back between files
+
+    def _run(self, audio, duration: float, english: bool, report, cpu: bool) -> tuple[str, list[list]]:
+        model = self._model("transcribe", cpu)
+        segments, info = model.transcribe(audio, task="transcribe", vad_filter=True,
+                                          beam_size=1 if self.device == "cpu" else 5,
+                                          condition_on_previous_text=False)
+        lang = info.language or "en"
+        if english and lang != "en":
+            model = self._model("translate", cpu)
+            segments, info = model.transcribe(audio, task="translate", vad_filter=True,
                                               beam_size=1 if self.device == "cpu" else 5,
                                               condition_on_previous_text=False)
-            lang = info.language or "en"
-            if english and lang != "en":
-                model = self._model("translate")
-                segments, info = model.transcribe(audio, task="translate", vad_filter=True,
-                                                  beam_size=1 if self.device == "cpu" else 5,
-                                                  condition_on_previous_text=False)
-            cues: list[list] = []
-            for seg in segments:
-                text = (seg.text or "").strip()
-                if text and not _is_hallucination(text):
-                    cues.append([round(seg.start, 2), round(seg.end, 2), text])
-                if report and duration:
-                    report(min(0.999, seg.end / duration))
-            return (lang if not english else "en"), cues
+        cues: list[list] = []
+        for seg in segments:
+            text = (seg.text or "").strip()
+            if text and not _is_hallucination(text):
+                cues.append([round(seg.start, 2), round(seg.end, 2), text])
+            if report and duration:
+                report(min(0.999, seg.end / duration))
+        return (lang if not english else "en"), cues
 
 
 def _load_wav(path: Path):
@@ -281,10 +360,29 @@ class Writer:
 
     def __init__(self, settings: Settings):
         self.s = settings
+        self.on: Any = lambda: True  # the switch on the Server page
+
+    @property
+    def available(self) -> bool:
+        return bool(self.s.llm and self.s.ollama)
 
     @property
     def enabled(self) -> bool:
-        return bool(self.s.llm and self.s.ollama)
+        return self.available and bool(self.on())
+
+    def unload(self) -> bool:
+        """Asks Ollama to free the synopsis model's GPU memory now (it loads again on the next request)."""
+        if not self.enabled:
+            return False
+        try:
+            body = json.dumps({"model": self.s.llm, "keep_alive": 0}).encode()
+            req = urllib.request.Request(self.s.ollama + "/api/generate", data=body,
+                                         headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                r.read()
+            return True
+        except Exception:
+            return False
 
     def ping(self) -> bool:
         if not self.enabled:
@@ -298,7 +396,7 @@ class Writer:
 
     def describe(self, *, title: str, year: int | None, kind: str, duration: float | None, tags: list[str],
                  lines: list[str], genres_hint: list[str]) -> dict[str, Any]:
-        what = "movie" if kind == "movie" else "personal home video"
+        what = {"movie": "movie", "episode": "TV series episode"}.get(kind, "personal home video")
         dur = f"{int((duration or 0) // 3600)}h {int((duration or 0) % 3600 // 60)}m" if duration else "unknown"
         dialogue = "\n".join(lines)[:7000] or "(no dialogue available)"
         prompt = f"""You write catalogue entries for a private, self-hosted media library.
@@ -312,14 +410,15 @@ Dialogue sample, in order (may be machine-transcribed):
 {dialogue}
 
 Return only JSON with these keys:
-"overview": two sentences, present tense, no spoilers past the first act. For a home video, describe what happens.
+"overview": two sentences, present tense, no spoilers past the first act. For an episode, describe this episode. For a home video, describe what happens.
 "genres": up to 3, chosen only from {json.dumps(GENRES)}.
 "mood": one or two words (for example "tense", "warm", "funny").
 "keywords": up to 6 short lowercase keywords.
 "maturity": one of "all", "teen", "adult".
-If you recognise the film, you may use what you know about it."""
+If you recognise the film or series, you may use what you know about it."""
         body = json.dumps({"model": self.s.llm, "prompt": prompt, "format": "json", "stream": False,
-                           "options": {"temperature": 0.3, "num_ctx": 8192}}).encode()
+                           "options": {"temperature": 0.3, "num_ctx": 8192},
+                           "keep_alive": "1m"}).encode()  # frees the shared GPU soon after a batch
         req = urllib.request.Request(self.s.ollama + "/api/generate", data=body,
                                      headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=600) as r:
@@ -338,15 +437,40 @@ If you recognise the film, you may use what you know about it."""
 class TMDB:
     """Optional: poster, backdrop, plot, cast and genres from themoviedb.org (needs SURFLEX_TMDB_KEY)."""
 
-    BASE = "https://api.themoviedb.org/3"
+    # api.tmdb.org is TMDB's own second address for the same API; some networks (several Indian ISPs)
+    # cut off api.themoviedb.org but not this one.
+    BASES = ("https://api.tmdb.org/3", "https://api.themoviedb.org/3")
     IMG = "https://image.tmdb.org/t/p/"
 
     def __init__(self, settings: Settings):
-        self.key = settings.tmdb_key.strip()
+        self.env_key = settings.tmdb_key.strip()
+        self.key_fn: Any = None  # the key saved on the Server page, if any (else SURFLEX_TMDB_KEY)
+        self.on: Any = lambda: True
+
+    @property
+    def key(self) -> str:
+        return ((self.key_fn() if self.key_fn else "") or self.env_key or "").strip()
 
     @property
     def enabled(self) -> bool:
-        return bool(self.key)
+        return bool(self.key) and bool(self.on())
+
+    def check(self, key: str) -> None:
+        """Raise ValueError when TMDB doesn't accept the key."""
+        import urllib.error
+        old = self.key_fn
+        self.key_fn = lambda: key
+        try:
+            self._get("/configuration")
+        except urllib.error.HTTPError as e:
+            raise ValueError("TMDB didn't accept that key. Copy the API key (or the long read access token) "
+                             "from themoviedb.org → Settings → API." if e.code in (401, 403)
+                             else f"TMDB answered {e.code}. Try again in a minute.") from None
+        except OSError as e:
+            raise ValueError(f"Couldn't reach TMDB from the server ({getattr(e, 'reason', e)}). "
+                             "Check its internet connection.") from None
+        finally:
+            self.key_fn = old
 
     def _get(self, path: str, **params: Any) -> dict[str, Any]:
         headers = {"Accept": "application/json"}
@@ -354,9 +478,18 @@ class TMDB:
             headers["Authorization"] = f"Bearer {self.key}"
         else:
             params["api_key"] = self.key
-        url = f"{self.BASE}{path}?{urllib.parse.urlencode(params)}"
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as r:
-            return json.load(r)
+        import urllib.error
+        last: Exception | None = None
+        for base in self.BASES:
+            url = f"{base}{path}?{urllib.parse.urlencode(params)}"
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as r:
+                    return json.load(r)
+            except urllib.error.HTTPError:
+                raise  # TMDB answered (a bad key, a limit): the other address would say the same
+            except OSError as e:  # blocked or unreachable: try the other address
+                last = e
+        raise last  # type: ignore[misc]
 
     def lookup(self, title: str, year: int | None) -> dict[str, Any] | None:
         res = self._get("/search/movie", query=title, **({"year": year} if year else {})).get("results") or []

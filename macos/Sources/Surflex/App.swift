@@ -2,13 +2,12 @@ import AppKit
 import SwiftUI
 
 enum Theme {
-    static let ground = NSColor(red: 0x06 / 255, green: 0x07 / 255, blue: 0x0C / 255, alpha: 1)
-    static let panel = Color(red: 0x10 / 255, green: 0x13 / 255, blue: 0x1D / 255)
-    static let ink = Color(red: 0xEE / 255, green: 0xF1 / 255, blue: 0xF8 / 255)
-    static let muted = Color(red: 0x8A / 255, green: 0x92 / 255, blue: 0xA8 / 255)
-    static let surf = Color(red: 0x2E / 255, green: 0xE6 / 255, blue: 0xC5 / 255)
-    static let violet = Color(red: 0x8B / 255, green: 0x7C / 255, blue: 0xFF / 255)
-    static let grad = LinearGradient(colors: [surf, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let ground = NSColor(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0B / 255, alpha: 1)
+    static let panel = Color(red: 0x15 / 255, green: 0x15 / 255, blue: 0x16 / 255)
+    static let ink = Color(red: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF6 / 255)
+    static let muted = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x96 / 255)
+    static let red = Color(red: 0xF0 / 255, green: 0x26 / 255, blue: 0x1A / 255)
+    static let redDeep = Color(red: 0xB3 / 255, green: 0x08 / 255, blue: 0x0E / 255)
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -42,13 +41,14 @@ struct SurflexApp: App {
             CommandMenu("Go") {
                 Button("Home") { model.go("#/") }.keyboardShortcut("1")
                 Button("Movies") { model.go("#/movies") }.keyboardShortcut("2")
-                Button("Home Videos") { model.go("#/videos") }.keyboardShortcut("3")
-                Button("Photos") { model.go("#/photos") }.keyboardShortcut("4")
-                Button("My List") { model.go("#/list") }.keyboardShortcut("5")
+                Button("TV Shows") { model.go("#/shows") }.keyboardShortcut("3")
+                Button("Home Videos") { model.go("#/videos") }.keyboardShortcut("4")
+                Button("Photos") { model.go("#/photos") }.keyboardShortcut("5")
+                Button("My List") { model.go("#/list") }.keyboardShortcut("6")
                 Divider()
                 Button("Search") { model.go("#/search") }.keyboardShortcut("f")
                 Button("Account and Security") { model.go("#/account") }
-                Button("Server") { model.go("#/server") }.keyboardShortcut("6")
+                Button("Server") { model.go("#/server") }.keyboardShortcut("7")
                 Divider()
                 Button("Back") { model.web.webView.goBack() }.keyboardShortcut("[")
                 Button("Forward") { model.web.webView.goForward() }.keyboardShortcut("]")
@@ -109,34 +109,18 @@ struct MainView: View {
 
 // ------------------------------------------------------------------ first launch
 
+/// The app icon's artwork (Mark.png in the bundle), falling back to the Dock icon.
 struct Mark: View {
     var body: some View {
-        GeometryReader { g in
-            let s = g.size.width
-            ZStack {
-                RoundedRectangle(cornerRadius: s * 0.28).fill(Theme.grad)
-                Wave(phase: 0).stroke(Color(nsColor: Theme.ground), style: StrokeStyle(lineWidth: s * 0.085, lineCap: .round))
-                    .frame(width: s * 0.66, height: s * 0.26).offset(y: s * 0.04)
-                Wave(phase: 0).stroke(Color(nsColor: Theme.ground).opacity(0.45), style: StrokeStyle(lineWidth: s * 0.065, lineCap: .round))
-                    .frame(width: s * 0.66, height: s * 0.16).offset(y: s * 0.24)
-            }
-        }
+        Image(nsImage: Self.image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
     }
-}
 
-struct Wave: Shape {
-    var phase: Double
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.midY + r.height * 0.3))
-        p.addCurve(to: CGPoint(x: r.midX, y: r.midY + r.height * 0.1),
-                   control1: CGPoint(x: r.minX + r.width * 0.2, y: r.midY + r.height * 0.3),
-                   control2: CGPoint(x: r.minX + r.width * 0.28, y: r.minY))
-        p.addCurve(to: CGPoint(x: r.maxX, y: r.minY),
-                   control1: CGPoint(x: r.midX + r.width * 0.22, y: r.maxY),
-                   control2: CGPoint(x: r.maxX - r.width * 0.15, y: r.minY))
-        return p
-    }
+    static let image: NSImage = {
+        if let url = Bundle.main.url(forResource: "Mark", withExtension: "png"), let img = NSImage(contentsOf: url) {
+            return img
+        }
+        return NSApp.applicationIconImage ?? NSImage()
+    }()
 }
 
 struct SetupView: View {
@@ -147,11 +131,10 @@ struct SetupView: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(Theme.surf.opacity(0.22)).frame(width: 520).blur(radius: 120).offset(x: -260, y: 180)
-            Circle().fill(Theme.violet.opacity(0.22)).frame(width: 480).blur(radius: 120).offset(x: 260, y: -160)
+            Ellipse().fill(Theme.redDeep.opacity(0.45)).frame(width: 900, height: 360).blur(radius: 120).offset(y: 330)
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 12) {
-                    Mark().frame(width: 46, height: 46)
+                    Mark().frame(width: 52, height: 52)
                     Text("surflex").font(.system(size: 30, weight: .heavy)).kerning(-1).foregroundStyle(Theme.ink)
                 }
                 Text("Connect to your server")
@@ -162,15 +145,15 @@ struct SetupView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Theme.panel))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.panel))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.14)))
                     .onSubmit(connect)
                 if let error { Text(error).foregroundStyle(Color(red: 1, green: 0.7, blue: 0.75)) }
                 HStack(spacing: 14) {
                     Button(action: connect) {
                         Text(checking ? "Checking…" : "Connect").fontWeight(.semibold)
                             .padding(.horizontal, 22).padding(.vertical, 10)
-                            .background(Capsule().fill(Theme.grad)).foregroundStyle(Color(nsColor: Theme.ground))
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.red)).foregroundStyle(.white)
                     }
                     .buttonStyle(.plain)
                     .disabled(checking || address.trimmingCharacters(in: .whitespaces).isEmpty)

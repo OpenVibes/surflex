@@ -5,6 +5,7 @@ scrub sprites, and photo thumbnails."""
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -12,6 +13,10 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Callable
+
+from .gpu import NeedGPU, out_of_memory as gpu_out_of_memory
+
+log = logging.getLogger("surflex.media")
 
 FFMPEG = os.environ.get("SURFLEX_FFMPEG", "ffmpeg")
 FFPROBE = os.environ.get("SURFLEX_FFPROBE", "ffprobe")
@@ -233,6 +238,231 @@ def _fix_master(path: Path, audio: list[dict[str, Any]]) -> None:
         label = label.replace('"', "'")
         text = re.sub(rf'NAME="audio_{a["n"] + 1}"', f'NAME="{label}"', text, count=1)
     path.write_text(text)
+
+
+# ---------------------------------------------------------------------- low-speed versions (adaptive bitrate)
+
+# Bitrate cap (kbit/s) for each height. Players pick the best one the network keeps up with, like the big
+# streaming services; every version is made from the original file, so quality loss never stacks up.
+LADDER_KBPS = {2160: 12000, 1440: 8000, 1080: 4500, 720: 2500, 480: 1000, 360: 600, 240: 300}
+
+
+def display_size(info: dict[str, Any]) -> tuple[int, int]:
+    w, h = int(info.get("width") or 0), int(info.get("height") or 0)
+    if abs(int(info.get("rotation") or 0)) % 180 == 90:
+        w, h = h, w
+    return w, h
+
+
+def ladder_plan(info: dict[str, Any], heights: tuple[int, ...] | list[int]) -> list[int]:
+    """Which versions are worth making: smaller than the original and lighter than its bitrate."""
+    w, h = display_size(info)
+    short = min(w, h)
+    src_kbps = (info.get("bitrate") or 0) / 1000
+    out = []
+    for r in sorted(set(heights), reverse=True):
+        if r > short * 0.9:
+            continue
+        cap = LADDER_KBPS.get(r) or max(200, int(r * r * 0.0047))
+        if src_kbps and cap > src_kbps * 0.8:
+            continue
+        out.append(r)
+    return out
+
+
+_NVENC: bool | None = None
+
+
+def nvenc_ok(fresh: bool = False) -> bool:
+    """True if ffmpeg can encode H.264 on an NVIDIA GPU here (a tiny test encode; a "yes" is remembered)."""
+    global _NVENC
+    if _NVENC is None or fresh or not _NVENC:
+        try:
+            r = subprocess.run([FFMPEG, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=black:s=256x144:d=0.2",
+                                "-c:v", "h264_nvenc", "-f", "null", "-"], capture_output=True, timeout=60)
+            _NVENC = r.returncode == 0
+        except Exception:
+            _NVENC = False
+    return _NVENC
+
+
+def ladder_encoder(pref: str = "auto") -> str:
+    """"nvenc" or "x264" for the low-speed versions."""
+    if pref in ("cpu", "x264", "libx264"):
+        return "x264"
+    return "nvenc" if nvenc_ok() else "x264"
+
+
+def _ladder_cmd(src: Path | str, tmp: Path, info: dict[str, Any], rungs: list[int], enc: str) -> list[str]:
+    w, h = display_size(info)
+    portrait = h > w
+    n = len(rungs)
+
+    def size(r: int, cuda: bool) -> str:
+        if cuda:
+            return f"scale_cuda=w={r}:h=-2:format=yuv420p" if portrait else f"scale_cuda=w=-2:h={r}:format=yuv420p"
+        return f"scale={r}:-2" if portrait else f"scale=-2:{r}"
+
+    def fps(r: int) -> str:
+        return ",fps=30" if (info.get("fps") or 0) > 31 and r <= 720 else ""
+
+    if enc == "nvenc":
+        # Everything on the GPU: NVDEC decodes, scale_cuda resizes, NVENC encodes; frames never leave the GPU.
+        # HDR: the GPU shrinks the picture to the largest version, then OpenCL (on the same GPU) tone-maps it
+        # to SDR; the frames only make a round trip through memory to switch APIs.
+        cmd = [FFMPEG, "-y"]
+        if info.get("hdr"):
+            cmd += ["-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl"]
+            top = size(rungs[0], True).replace("format=yuv420p", "format=p010le")
+            head = (f"[0:v:0]{top},hwdownload,format=p010le,hwupload,"
+                    f"tonemap_opencl=tonemap=hable:desat=0:t=bt709:m=bt709:p=bt709:r=tv:format=nv12,"
+                    f"hwdownload,format=nv12,hwupload_cuda,")
+        else:
+            head = "[0:v:0]"
+        cmd += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", str(src)]
+        graph = f"{head}split={n}" + "".join(f"[s{i}]" for i in range(n))
+        for i, r in enumerate(rungs):
+            graph += f";[s{i}]{size(r, True)}{fps(r)}[v{i}]"
+    else:
+        pre = ([TONEMAP] if info.get("hdr") else []) + ["format=yuv420p"]
+        graph = f"[0:v:0]{','.join(pre)},split={n}" + "".join(f"[s{i}]" for i in range(n))
+        for i, r in enumerate(rungs):
+            graph += f";[s{i}]{size(r, False)}{fps(r)}[v{i}]"
+        cmd = [FFMPEG, "-y", "-i", str(src)]
+    cmd += ["-filter_complex", graph]
+    maps = []
+    for i, r in enumerate(rungs):
+        cap = LADDER_KBPS.get(r) or max(200, int(r * r * 0.0047))
+        cmd += ["-map", f"[v{i}]", f"-maxrate:v:{i}", f"{cap}k", f"-bufsize:v:{i}", f"{cap * 2}k",
+                f"-profile:v:{i}", "high" if r >= 720 else "main"]
+        maps.append(f"v:{i},name:q{r}")
+    if enc == "nvenc":
+        cmd += ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", "25", "-b:v", "0",
+                "-spatial-aq", "1", "-bf", "3", "-g", "48", "-forced-idr", "1", "-no-scenecut", "1"]
+    else:
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-g", "48", "-sc_threshold", "0"]
+    cmd += ["-force_key_frames", "expr:gte(t,n_forced*2)",
+            "-an", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
+            "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4",
+            "-hls_flags", "independent_segments", "-hls_segment_filename", str(tmp / "%v" / "s%05d.m4s"),
+            "-hls_fmp4_init_filename", "init.mp4", "-master_pl_name", "ladder.m3u8",
+            "-var_stream_map", " ".join(maps), str(tmp / "%v" / "index.m3u8")]
+    return cmd
+
+
+def ladder(src: Path | str, hls: Path, info: dict[str, Any], heights: tuple[int, ...] | list[int],
+           report: Callable[[float], None] | None = None, encoder: str = "auto",
+           gpu_only: bool = False) -> dict[str, Any]:
+    """Encode the smaller H.264 versions in one pass (the original is decoded once) into ``hls/q<height>/``
+    and add them to ``hls/master.m3u8`` next to the original, sharing its audio tracks.
+    Uses the NVIDIA GPU when there is one, and the CPU (x264) if that fails, unless gpu_only:
+    then it raises NeedGPU while the GPU is unavailable, and never uses the CPU encoder."""
+    rungs = ladder_plan(info, heights)
+    if not rungs:
+        _ladder_master(hls / "master.m3u8", [], info)
+        return {"rungs": []}
+    if gpu_only:
+        if not nvenc_ok(fresh=True):
+            raise NeedGPU("the GPU encoder isn't available")
+        enc = "nvenc"
+    else:
+        enc = ladder_encoder(encoder)
+    tmp = hls / "ladder.tmp"
+    try:
+        while True:
+            shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir(parents=True)
+            try:
+                run_progress(_ladder_cmd(src, tmp, info, rungs, enc), info.get("duration"), report)
+                break
+            except MediaError as e:
+                if gpu_only and (gpu_out_of_memory(e) or not nvenc_ok(fresh=True)):
+                    raise NeedGPU(f"the GPU is busy or gone ({e})") from e
+                if enc != "nvenc" or encoder == "nvenc" or gpu_only:
+                    raise
+                log.warning("GPU encode failed (%s), using the CPU", e)
+                enc = "x264"
+        made = _read_variants(tmp / "ladder.m3u8")
+        out = []
+        for r in rungs:
+            name = f"q{r}"
+            if name not in made:
+                continue
+            dest = hls / name
+            shutil.rmtree(dest, ignore_errors=True)
+            (tmp / name).rename(dest)
+            out.append({"name": f"{r}p", "height": r, "dir": name, "bytes": tree_size(dest), **made[name]})
+        _ladder_master(hls / "master.m3u8", out, info)
+        return {"rungs": out, "encoder": enc}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _read_variants(path: Path) -> dict[str, dict[str, Any]]:
+    """Variant attributes from an ffmpeg master playlist, by folder name."""
+    out: dict[str, dict[str, Any]] = {}
+    lines = path.read_text().splitlines() if path.exists() else []
+    for i, line in enumerate(lines):
+        if line.startswith("#EXT-X-STREAM-INF:") and i + 1 < len(lines):
+            attrs = dict(re.findall(r'([A-Z-]+)=("[^"]*"|[^,]*)', line.split(":", 1)[1]))
+            attrs = {k: v.strip('"') for k, v in attrs.items()}
+            out[lines[i + 1].split("/")[0]] = {
+                "bandwidth": int(attrs.get("BANDWIDTH", 0) or 0),
+                "average": int(attrs.get("AVERAGE-BANDWIDTH", 0) or 0),
+                "resolution": attrs.get("RESOLUTION", ""), "codecs": attrs.get("CODECS", "")}
+    return out
+
+
+def _ladder_master(path: Path, rungs: list[dict[str, Any]], info: dict[str, Any]) -> None:
+    """Rewrite the master playlist: the original variant first, then the low-speed versions."""
+    lines = path.read_text().splitlines()
+    keep: list[str] = []
+    for i, line in enumerate(lines):
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        if line.startswith("#EXT-X-STREAM-INF:") and re.match(r"q\d+/index\.m3u8$", nxt):
+            continue
+        if re.match(r"q\d+/index\.m3u8$", line):
+            continue
+        keep.append(line)
+    orig = next((x for x in keep if x.startswith("#EXT-X-STREAM-INF:")), "")
+    group = re.search(r'AUDIO="([^"]+)"', orig)
+    codecs = re.search(r'CODECS="([^"]+)"', orig)
+    audio_codecs = [c for c in (codecs.group(1).split(",") if codecs else []) if c.startswith("mp4a") or c.startswith("ac-")]
+    audio_bw = max([384000 if int(a.get("channels") or 2) >= 6 else 192000 for a in info.get("audio") or []] or [0])
+    for r in rungs:
+        vcodec = (r.get("codecs") or "avc1.64001f").split(",")[0]
+        c = ",".join([vcodec] + audio_codecs)
+        attrs = [f"BANDWIDTH={r['bandwidth'] + audio_bw}"]
+        if r.get("average"):
+            attrs.append(f"AVERAGE-BANDWIDTH={r['average'] + audio_bw}")
+        if r.get("resolution"):
+            attrs.append(f"RESOLUTION={r['resolution']}")
+        attrs.append(f'CODECS="{c}"')
+        if group:
+            attrs.append(f'AUDIO="{group.group(1)}"')
+        keep += ["#EXT-X-STREAM-INF:" + ",".join(attrs), f"{r['dir']}/index.m3u8"]
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("\n".join(keep) + "\n")
+    tmp.replace(path)
+
+
+def tree_size(path: Path) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def human(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1000 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
+        n /= 1000
+    return f"{n:.1f} TB"
 
 
 def extract_subs(src: Path | str, subs_dir: Path, info: dict[str, Any]) -> list[dict[str, Any]]:

@@ -26,7 +26,7 @@ RELEASE_MARKERS = re.compile(
 )
 PHONE_DATE = re.compile(r"(?:^|[^0-9])(?:VID|IMG|PXL|MVIMG)?[_-]?(20\d{2})(\d{2})(\d{2})[_-](\d{2})(\d{2})(\d{2})")
 WHATSAPP = re.compile(r"(?:VID|IMG)-(20\d{2})(\d{2})(\d{2})-WA\d+", re.I)
-VERSION = 2  # bump when parsing changes, so existing items get re-titled
+VERSION = 4  # bump when parsing changes, so existing items get re-titled
 SOURCE_RANK = {"blu-ray": 6, "ultra hd blu-ray": 7, "web": 5, "hd-dvd": 5, "dvd": 3, "hdtv": 3, "tv": 2,
                "video on demand": 4, "satellite": 2, "telecine": 1, "telesync": 0, "camera": 0, "hd camera": 0,
                "workprint": 0, "screener": 1}
@@ -83,7 +83,8 @@ def parse(path: Path | str, library_kind: str = "auto") -> dict[str, Any]:
                 "title_key": "", "taken": None}
     stem = p.stem
     clean = strip_noise(stem)
-    out: dict[str, Any] = {"kind": "video", "edition": "", "quality": 0, "taken": None, "year": None}
+    out: dict[str, Any] = {"kind": "video", "edition": "", "quality": 0, "taken": None, "year": None,
+                           "series": "", "series_key": "", "season": None, "episode": None}
 
     phone = PHONE_DATE.search(stem)
     if phone and library_kind != "movies":
@@ -109,7 +110,15 @@ def parse(path: Path | str, library_kind: str = "auto") -> dict[str, Any]:
     title = g.get("title") or pretty(clean)
     if isinstance(title, list):
         title = " ".join(map(str, title))
-    title = pretty(str(title))
+    title = re.sub(r"-(?=(?:The|A|An) )", ": ", pretty(str(title)))  # "Mirzapur-The Movie"
+    episode = None
+    if g.get("episode") is not None:  # a TV episode, even when guessit was told to expect a movie
+        se, ep = g.get("season"), g.get("episode")
+        se, ep = (se[0] if isinstance(se, list) else se), (ep[0] if isinstance(ep, list) else ep)
+        name = g.get("episode_title") or g.get("alternative_title")
+        name = name[0] if isinstance(name, list) else name
+        episode = {"series": title, "season": int(se) if se is not None else 1, "episode": int(ep),
+                   "name": pretty(str(name)) if name else ""}
     year = g.get("year")
     if isinstance(year, list):
         year = year[0]
@@ -117,7 +126,9 @@ def parse(path: Path | str, library_kind: str = "auto") -> dict[str, Any]:
 
     markers = bool(RELEASE_MARKERS.search(stem))
     in_movie_folder = any(part.lower() in ("movies", "movie", "films", "film", "cinema") for part in p.parts[:-1])
-    if library_kind == "movies":
+    if episode and library_kind != "videos":
+        kind = "episode"
+    elif library_kind == "movies":
         kind = "movie"
     elif library_kind == "videos":
         kind = "video"
@@ -141,7 +152,20 @@ def parse(path: Path | str, library_kind: str = "auto") -> dict[str, Any]:
         edition, title = "", pretty(clean)
     out.update(kind=kind, title=title or pretty(stem), year=year, edition=edition, quality=q,
                title_key=title_key(title, year) if kind == "movie" else "")
+    if kind == "episode" and episode:
+        key = title_key(episode["series"], None).rstrip("|")
+        out.update(title=episode["name"] or f"Episode {episode['episode']}", series=episode["series"],
+                   series_key=key, season=episode["season"], episode=episode["episode"],
+                   title_key=f"{key}|s{episode['season']}e{episode['episode']}")
     return out
+
+
+def fields(info: dict[str, Any]) -> dict[str, Any]:
+    """The item columns that come from the file name."""
+    return {"kind": info["kind"], "title": info["title"], "sort_title": sort_title(info["title"]),
+            "year": info["year"], "title_key": info["title_key"], "edition": info["edition"],
+            "quality": info["quality"], "series": info.get("series", ""), "series_key": info.get("series_key", ""),
+            "season": info.get("season"), "episode": info.get("episode")}
 
 
 def kind_for_ext(path: Path | str) -> str | None:

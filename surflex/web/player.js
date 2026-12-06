@@ -1,6 +1,6 @@
 // The player: HLS (native in Safari and the Mac app, hls.js elsewhere), audio track and subtitle
 // switching, scrub thumbnails, resume, keyboard shortcuts and progress saving.
-import { api } from "./api.js";
+import { api, m } from "./api.js";
 import { $, $$, clock, el, esc, icon, toast } from "./ui.js";
 
 let hlsPromise = null;
@@ -53,7 +53,8 @@ class Player {
       <div class="p-center">${icon("play")}</div>
       <div class="p-top">
         <button class="icon-btn" data-act="close" aria-label="Back">${icon("back")}</button>
-        <div class="p-title"><b>${esc(p.title)}</b><small>${esc(p.year || "")}</small></div>
+        <div class="p-title">${p.series ? `<b>${esc(p.series)}</b><small>S${esc(p.season ?? 1)} E${esc(p.episode ?? "")} · ${esc(p.title)}</small>`
+          : `<b>${esc(p.title)}</b><small>${esc(p.year || "")}</small>`}</div>
       </div>
       <div class="p-bottom">
         <div class="scrub" role="slider" aria-label="Seek" tabindex="0">
@@ -67,6 +68,8 @@ class Player {
           <div class="vol"><button class="icon-btn" data-act="mute" aria-label="Mute">${icon("vol")}</button><input type="range" min="0" max="1" step="0.02" aria-label="Volume"></div>
           <span class="time">0:00 / ${clock(p.duration)}</span>
           <span class="grow"></span>
+          ${p.next ? `<button class="btn sm ghost p-next" data-act="next" title="Next episode (N)">Next episode ${icon("fwd10")}</button>` : ""}
+          <button class="icon-btn p-q hidden" data-act="quality" aria-label="Quality" title="Quality"><span class="q-label">Auto</span></button>
           <button class="icon-btn" data-act="speed" aria-label="Speed" title="Speed">${icon("speed")}</button>
           <button class="icon-btn" data-act="tracks" aria-label="Audio and subtitles" title="Audio and subtitles (C)">${icon("cc")}</button>
           <button class="icon-btn hide-sm" data-act="pip" aria-label="Picture in picture" title="Picture in picture">${icon("pip")}</button>
@@ -97,12 +100,17 @@ class Player {
     } else {
       const Hls = await loadHls();
       if (!Hls || !Hls.isSupported()) { this.fail("This browser can't play streaming video. Try Safari, Chrome or the Surflex Mac app."); return; }
-      this.hls = new Hls({ startPosition: start > 1 ? start : -1, maxBufferLength: 40, maxMaxBufferLength: 120, enableWorker: true });
+      // startLevel -1 picks the first version from a bandwidth estimate, then hls.js keeps adjusting to the
+      // network, stepping down to the low-speed versions when it slows and back up when it recovers.
+      this.hls = new Hls({ startPosition: start > 1 ? start : -1, maxBufferLength: 40, maxMaxBufferLength: 120, enableWorker: true,
+        startLevel: -1, abrEwmaDefaultEstimate: 3_000_000, capLevelToPlayerSize: true });
+      this.hls.on(Hls.Events.MANIFEST_PARSED, () => this.setupQuality());
+      this.hls.on(Hls.Events.LEVEL_SWITCHED, () => this.showQuality());
       this.hls.on(Hls.Events.ERROR, (_, data) => {
         if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recovered) { this.recovered = true; this.hls.recoverMediaError(); return; }
         if (data.details === "manifestParsingError" || data.details === "manifestLoadError") return this.fail("The stream couldn't be loaded. The link may have expired: reopen the title.");
-        if (/hvc|hev/i.test(p.codec || "")) return this.fail("This video is HEVC (H.265) and this browser can't decode it. Open it in Safari or the Surflex Mac app, or ask an admin to set SURFLEX_HEVC=h264.");
+        if (/hvc|hev/i.test(p.codec || "") && !(p.versions || []).length) return this.fail("This video is HEVC (H.265) and this browser can't decode it. Open it in Safari or the Surflex Mac app, or ask an admin to set SURFLEX_HEVC=h264.");
         this.fail("Playback stopped: " + (data.details || "unknown error"));
       });
       this.hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.setupAudio());
@@ -116,6 +124,47 @@ class Player {
   fail(msg) {
     this.root.querySelector(".p-end")?.remove();
     this.root.append(el(`<div class="p-end"><div><h2 style="letter-spacing:-.03em">Can't play this here</h2><p class="muted" style="max-width:52ch">${esc(msg)}</p><button class="btn ghost" data-act="close">Back</button></div></div>`));
+  }
+
+  // ------------------------------------------------------------------ quality (hls.js only; Safari picks on its own)
+
+  levels() {
+    if (!this.hls) return [];
+    return this.hls.levels.map((l, i) => ({ i, height: Math.min(l.height || 0, l.width || 1e9), original: /\/v\/index\.m3u8/.test((Array.isArray(l.url) ? l.url[0] : l.url) || l.uri || ""), bitrate: l.bitrate }))
+      .sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
+  }
+
+  setupQuality() {
+    const ls = this.levels();
+    if (ls.length < 2) return;
+    $(".p-q", this.root).classList.remove("hidden");
+    const want = prefs().quality;
+    if (want && want !== "auto") {
+      const pick = ls.find((l) => (want === "original" ? l.original : l.height <= +want));
+      if (pick) this.hls.currentLevel = pick.i;
+    }
+    this.showQuality();
+  }
+
+  qName(l) { return l.original ? `Original${l.height ? ` · ${l.height}p` : ""}` : `${l.height}p`; }
+
+  showQuality() {
+    const b = $(".p-q .q-label", this.root);
+    if (!b || !this.hls) return;
+    const cur = this.levels().find((l) => l.i === this.hls.currentLevel);
+    const auto = this.hls.autoLevelEnabled;
+    b.textContent = auto ? (cur ? `Auto · ${cur.original ? "HD" : cur.height + "p"}` : "Auto") : (cur ? (cur.original ? "Original" : `${cur.height}p`) : "Auto");
+  }
+
+  setQuality(v) {
+    if (!this.hls) return;
+    if (v === "auto") { this.hls.currentLevel = -1; savePrefs({ quality: "auto" }); }
+    else {
+      const l = this.levels().find((x) => x.i === +v);
+      this.hls.currentLevel = +v;
+      savePrefs({ quality: l?.original ? "original" : String(l?.height || "auto") });
+    }
+    this.showQuality();
   }
 
   // ------------------------------------------------------------------ tracks
@@ -176,7 +225,11 @@ class Player {
     const pn = $(".p-panel", this.root);
     if (pn.classList.contains("open") && pn.dataset.kind === kind) { pn.classList.remove("open"); return; }
     pn.dataset.kind = kind;
-    if (kind === "speed") {
+    if (kind === "quality") {
+      const auto = this.hls?.autoLevelEnabled;
+      pn.innerHTML = `<h4>Quality</h4><button class="${auto ? "on" : ""}" data-q="auto">${icon("check")} Auto <small class="muted">adjusts to your connection</small></button>`
+        + this.levels().map((l) => `<button class="${!auto && l.i === this.hls.currentLevel ? "on" : ""}" data-q="${l.i}">${icon("check")} ${esc(this.qName(l))} <small class="muted">${(l.bitrate / 1e6).toFixed(1)} Mbps</small></button>`).join("");
+    } else if (kind === "speed") {
       const r = this.v.playbackRate;
       pn.innerHTML = `<h4>Speed</h4>` + [0.75, 1, 1.25, 1.5, 2].map((s) => `<button class="${s === r ? "on" : ""}" data-speed="${s}">${icon("check")} ${s === 1 ? "Normal" : s + "×"}</button>`).join("");
     } else {
@@ -220,6 +273,7 @@ class Player {
       const d = D();
       if (!this.dragging && d) { const f = v.currentTime / d; fill.style.width = `${f * 100}%`; knob.style.left = `${f * 100}%`; }
       timeEl.textContent = `${clock(v.currentTime)} / ${clock(d)}`;
+      if (this.p.next && d) r.classList.toggle("near-end", d - v.currentTime < Math.min(60, d * 0.06));
       this.drawCues();
       this.save();
     });
@@ -266,6 +320,7 @@ class Player {
         if (b?.dataset.aud) this.setAudio(+b.dataset.aud);
         if (b?.dataset.sub) this.setSub(+b.dataset.sub);
         if (b?.dataset.speed) v.playbackRate = +b.dataset.speed;
+        if (b?.dataset.q) this.setQuality(b.dataset.q);
         if (b) pn.classList.remove("open");
         return;
       }
@@ -273,14 +328,15 @@ class Player {
         if (pn.classList.contains("open")) { pn.classList.remove("open"); return; }
         return toggle();
       }
-      if (a !== "tracks" && a !== "speed") pn.classList.remove("open");
+      if (a !== "tracks" && a !== "speed" && a !== "quality") pn.classList.remove("open");
       if (a === "play") toggle();
       if (a === "back") this.seek(v.currentTime - 10);
       if (a === "fwd") this.seek(v.currentTime + 10);
       if (a === "mute") v.muted = !v.muted;
       if (a === "full") this.fullscreen();
       if (a === "pip") v.requestPictureInPicture?.().catch(() => {});
-      if (a === "tracks" || a === "speed") this.panel(a);
+      if (a === "tracks" || a === "speed" || a === "quality") this.panel(a);
+      if (a === "next") this.playNext();
       if (a === "close") this.close();
     });
     r.addEventListener("dblclick", (e) => { if (e.target === v || e.target.classList.contains("shade")) this.fullscreen(); });
@@ -292,7 +348,7 @@ class Player {
         j: () => this.seek(v.currentTime - 10), l: () => this.seek(v.currentTime + 10),
         arrowleft: () => this.seek(v.currentTime - 5), arrowright: () => this.seek(v.currentTime + 5),
         arrowup: () => { v.volume = Math.min(1, v.volume + 0.1); v.muted = false; }, arrowdown: () => { v.volume = Math.max(0, v.volume - 0.1); },
-        c: () => this.cycleSubs(), escape: () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) this.close(); },
+        c: () => this.cycleSubs(), n: () => this.p.next && this.playNext(), escape: () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) this.close(); },
       };
       if (/^[0-9]$/.test(k)) { this.seek((D() * +k) / 10); e.preventDefault(); wake(); return; }
       if (map[k]) { e.preventDefault(); map[k](); wake(); }
@@ -357,12 +413,36 @@ class Player {
     api(`/items/${this.id}/progress`, { method: "POST", body }).catch(() => {});
   }
 
+  playNext() {
+    const n = this.p.next;
+    if (!n) return;
+    this.save(true);
+    location.replace(`#/watch/${n.id}`);
+  }
+
   ended() {
     this.save(true);
+    if (this.p.next) return this.upNext();
     const end = el(`<div class="p-end"><div><span class="kicker"><span class="bar"></span>Finished</span>
       <h2 style="font-size:40px;letter-spacing:-.04em;margin:10px 0 18px">${esc(this.p.title)}</h2>
       <div style="display:flex;gap:10px;justify-content:center"><button class="btn ghost" data-again>${icon("refresh")} Watch again</button><button class="btn primary" data-act="close">Back to Surflex</button></div></div></div>`);
     $("[data-again]", end).onclick = (e) => { e.stopPropagation(); end.remove(); this.seek(0); this.v.play(); };
+    this.root.append(end);
+  }
+
+  upNext() {
+    const n = this.p.next;
+    let left = 10;
+    const end = el(`<div class="p-end"><div class="up-next">
+      ${n.card ? `<img src="${esc(m(n.card))}" alt="">` : ""}
+      <span class="kicker"><span class="bar"></span>Up next</span>
+      <h2>S${esc(n.season ?? 1)} E${esc(n.episode ?? "")} · ${esc(n.title)}</h2>
+      <p class="muted">Playing in <b class="count">${left}</b> seconds</p>
+      <div style="display:flex;gap:10px;justify-content:center"><button class="btn primary" data-go>${icon("play")} Play now</button><button class="btn ghost" data-stay>Cancel</button></div></div></div>`);
+    const t = setInterval(() => { left -= 1; $(".count", end).textContent = left; if (left <= 0) { clearInterval(t); this.playNext(); } }, 1000);
+    this.upTimer = t;
+    $("[data-go]", end).onclick = (e) => { e.stopPropagation(); clearInterval(t); this.playNext(); };
+    $("[data-stay]", end).onclick = (e) => { e.stopPropagation(); clearInterval(t); end.remove(); this.close(); };
     this.root.append(end);
   }
 
@@ -374,6 +454,7 @@ class Player {
   }
 
   destroy() {
+    clearInterval(this.upTimer);
     this.save(true);
     removeEventListener("keydown", this.key);
     removeEventListener("pagehide", this.unload);

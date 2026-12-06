@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds "Surflex.app" and a DMG into dist/. Needs Xcode's Swift toolchain; the icon step (first run only,
-# then cached in AppIcon.icns) needs Pillow: pip3 install pillow
+# Builds "Surflex.app" and a DMG into dist/. Needs Xcode's Swift toolchain; the icon step (makes every icon from ..
+# brand/surflex-icon.png the first time; delete AppIcon.icns to redo it) needs Pillow: pip3 install pillow
 set -e
 cd "$(dirname "$0")"
 VERSION=0.1.0
@@ -10,7 +10,7 @@ DMG="dist/Surflex-$VERSION.dmg"
 
 swift build -c release
 
-if [ ! -f AppIcon.icns ]; then
+if [ ! -f AppIcon.icns ] || [ ! -f Mark.png ]; then
   python3 make-icon.py
   iconutil -c icns AppIcon.iconset -o AppIcon.icns
   rm -rf AppIcon.iconset icon-preview.png
@@ -20,6 +20,7 @@ rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Surflex "$APP/Contents/MacOS/Surflex"
 cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp Mark.png "$APP/Contents/Resources/Mark.png"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

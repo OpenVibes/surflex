@@ -11,9 +11,9 @@ function frame(card) {
   root.innerHTML = `<div class="gate">
     <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
     <svg class="waves" viewBox="0 0 1440 400" preserveAspectRatio="none" aria-hidden="true">
-      <path d="M0 260 C 240 200 480 320 720 260 S 1200 200 1440 250 L 1600 400 L 0 400Z" fill="rgba(46,230,197,.10)"/>
-      <path d="M0 300 C 260 250 520 350 760 300 S 1220 250 1460 300 L 1600 400 L 0 400Z" fill="rgba(139,124,255,.10)"/>
-      <path d="M0 340 C 280 300 560 380 820 340 S 1240 300 1500 345 L 1600 400 L 0 400Z" fill="rgba(6,7,12,.6)"/>
+      <path d="M0 260 C 240 200 480 320 720 260 S 1200 200 1440 250 L 1600 400 L 0 400Z" fill="rgba(240,38,26,.10)"/>
+      <path d="M0 300 C 260 250 520 350 760 300 S 1220 250 1460 300 L 1600 400 L 0 400Z" fill="rgba(179,8,14,.14)"/>
+      <path d="M0 340 C 280 300 560 380 820 340 S 1240 300 1500 345 L 1600 400 L 0 400Z" fill="rgba(10,10,11,.6)"/>
     </svg>
     <section class="gate-left">
       <div>${logo("big")}</div>

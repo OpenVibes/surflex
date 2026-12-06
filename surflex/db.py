@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -67,10 +67,10 @@ CREATE TABLE IF NOT EXISTS libraries(
 CREATE TABLE IF NOT EXISTS items(
   id TEXT PRIMARY KEY,
   library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL,                           -- movie | video | photo
+  kind TEXT NOT NULL,                           -- movie | episode | video | photo
   path TEXT UNIQUE NOT NULL,
   rel TEXT NOT NULL DEFAULT '',
-  size INTEGER, mtime REAL, missing INTEGER NOT NULL DEFAULT 0,
+  size INTEGER, mtime REAL, missing INTEGER NOT NULL DEFAULT 0,  -- 0 here, 1 gone from disk, 2 in the trash
   title TEXT NOT NULL DEFAULT '', sort_title TEXT NOT NULL DEFAULT '', year INTEGER,
   title_key TEXT NOT NULL DEFAULT '', edition TEXT NOT NULL DEFAULT '', quality INTEGER NOT NULL DEFAULT 0,
   overview TEXT NOT NULL DEFAULT '', overview_src TEXT NOT NULL DEFAULT '',
@@ -82,7 +82,9 @@ CREATE TABLE IF NOT EXISTS items(
   status TEXT NOT NULL DEFAULT 'new',           -- new | processing | ready | error
   playable INTEGER NOT NULL DEFAULT 0,
   stages TEXT NOT NULL DEFAULT '{}', locked TEXT NOT NULL DEFAULT '[]', error TEXT,
-  tmdb TEXT, added REAL, updated REAL
+  tmdb TEXT, added REAL, updated REAL,
+  series TEXT NOT NULL DEFAULT '', series_key TEXT NOT NULL DEFAULT '', season INTEGER, episode INTEGER,
+  disk INTEGER NOT NULL DEFAULT 0              -- bytes this item's streams, stills and subtitles take
 );
 CREATE INDEX IF NOT EXISTS items_kind ON items(kind, missing);
 CREATE INDEX IF NOT EXISTS items_title_key ON items(title_key);
@@ -132,7 +134,16 @@ CREATE TABLE IF NOT EXISTS ratings(
 );
 CREATE TABLE IF NOT EXISTS uploads(
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL,
-  received INTEGER NOT NULL DEFAULT 0, created REAL, done REAL
+  received INTEGER NOT NULL DEFAULT 0, created REAL, done REAL,
+  library_id TEXT, folder TEXT NOT NULL DEFAULT ''  -- where it goes; no library = the Uploads library
+);
+CREATE TABLE IF NOT EXISTS trash(
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,                           -- movie | episode | video | photo | show
+  title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '[]',             -- [{id, path (original), trash (moved file), cache, ...}]
+  user_id TEXT, deleted REAL NOT NULL, purge_at REAL NOT NULL,
+  bytes INTEGER NOT NULL DEFAULT 0, thumb TEXT
 );
 """
 
@@ -194,6 +205,24 @@ def jdump(v: Any) -> str:
     return json.dumps(v, ensure_ascii=False, separators=(",", ":"))
 
 
+# Columns added after the first release, so databases made by an older version get them too.
+ADDED_COLUMNS = {
+    "items": [("series", "TEXT NOT NULL DEFAULT ''"), ("series_key", "TEXT NOT NULL DEFAULT ''"),
+              ("season", "INTEGER"), ("episode", "INTEGER"), ("disk", "INTEGER NOT NULL DEFAULT 0")],
+    "uploads": [("library_id", "TEXT"), ("folder", "TEXT NOT NULL DEFAULT ''")],
+    "jobs": [("only", "INTEGER NOT NULL DEFAULT 0")],  # 1 = run just this stage, not the ones after it
+}
+
+
+def _migrate(c: sqlite3.Connection) -> None:
+    for table, cols in ADDED_COLUMNS.items():
+        have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        for name, decl in cols:
+            if name not in have:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+    c.execute("CREATE INDEX IF NOT EXISTS items_series ON items(series_key, season, episode)")
+
+
 class DB:
     def __init__(self, path: Path | str):
         self.path = str(path)
@@ -201,7 +230,8 @@ class DB:
         c = sqlite3.connect(self.path, timeout=30)
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
-        c.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('schema', ?)", (str(SCHEMA_VERSION),))
+        _migrate(c)
+        c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('schema', ?)", (str(SCHEMA_VERSION),))
         c.commit()
         c.close()
 

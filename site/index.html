@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surflex: your own streaming service</title>
+<meta name="description" content="Surflex streams your movies, shows, home videos and photos from a computer you own, and learns what's in them with local AI on your GPU. Web app and Mac app. Open source.">
+<meta name="theme-color" content="#0a0a0b">
+<meta property="og:title" content="Surflex: your own streaming service">
+<meta property="og:description" content="Stream your own library from your own server, with local AI that knows what's in every file.">
+<meta property="og:image" content="assets/shots/home.webp">
+<link rel="icon" href="assets/icon-256.png">
+<link rel="apple-touch-icon" href="assets/icon-256.png">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="#top" aria-label="Surflex home"><img src="assets/icon-256.png" alt="" width="30" height="30"><span>surflex</span></a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#streaming">Low-speed streaming</a>
+    <a href="#gpu">GPU</a>
+    <a href="#start">Get started</a>
+  </nav>
+  <a class="btn sm ghost" href="https://github.com/OpenVibes/surflex">GitHub</a>
+</header>
+
+<main id="top">
+  <!-- ------------------------------------------------------------------ hero -->
+  <section class="hero">
+    <div class="wall" aria-hidden="true">
+      <div class="row r1"></div><div class="row r2"></div><div class="row r3"></div><div class="row r4"></div>
+    </div>
+    <div class="hero-in">
+      <p class="eyebrow rv">Open source · self-hosted · local AI</p>
+      <h1 class="rv">Stream your own <span class="scramble" data-words="movies|shows|home videos|photos">movies</span>from your own server.</h1>
+      <p class="lede rv">Surflex turns the files on your computer into a streaming service for your whole house, and its AI, running on your own GPU, works out what's in every one.</p>
+      <div class="cta rv">
+        <a class="btn" href="#start">Run it in five minutes</a>
+        <a class="btn ghost" href="https://github.com/OpenVibes/surflex">View on GitHub</a>
+      </div>
+    </div>
+    <figure class="hero-shot rv tilt">
+      <div class="frame"><i></i><i></i><i></i></div>
+      <img src="assets/shots/home.webp" srcset="assets/shots/home.webp 1440w, assets/shots/home@2x.webp 2160w" sizes="(max-width: 1240px) 94vw, 1180px" alt="The Surflex home screen with rows of movies, a TV show and home videos" width="1440" height="900">
+    </figure>
+  </section>
+
+  <!-- ------------------------------------------------------------------ stats -->
+  <section class="stats" aria-label="Numbers">
+    <div class="stat rv"><b data-count="35" data-suffix="×">35×</b><span>real time: a 2 h 12 min film's low-speed versions made on the GPU in under 4 minutes</span></div>
+    <div class="stat rv"><b data-count="6" data-suffix=" s">6 s</b><span>for Whisper to subtitle two minutes of dialogue, model load included</span></div>
+    <div class="stat rv"><b data-count="90" data-suffix="%">90%</b><span>less CPU per encode than x264, with decoding, resizing and encoding all on the GPU</span></div>
+    <div class="stat rv"><b>0 bytes</b><span>leave your house. No cloud, no account with us, no telemetry</span></div>
+  </section>
+
+  <!-- ------------------------------------------------------------------ features -->
+  <section id="features" class="sect">
+    <div class="head rv">
+      <p class="eyebrow">What it does</p>
+      <h2>Everything you'd expect from a streaming app, on files you already have.</h2>
+    </div>
+    <div class="filters rv" role="tablist" aria-label="Filter features">
+      <button class="on" data-f="all">All</button>
+      <button data-f="watch">Watching</button>
+      <button data-f="ai">Local AI</button>
+      <button data-f="people">Accounts</button>
+      <button data-f="server">Server</button>
+    </div>
+    <div class="grid">
+      <article class="card tilt" data-c="watch"><span class="tag">Watching</span><h3>Plays anything</h3><p>MKV, MP4, AVI and more are repackaged once into HLS. Video is copied when it can be, every audio track becomes switchable (Hindi, English…), and subtitles become WebVTT.</p></article>
+      <article class="card tilt" data-c="watch"><span class="tag">Watching</span><h3>Works on slow networks</h3><p>Every film gets smaller versions, down to 240p. The player picks the one your connection can carry and switches as it changes, or you pick one yourself.</p></article>
+      <article class="card tilt" data-c="watch"><span class="tag">Watching</span><h3>Shows that group themselves</h3><p>Drop in <code>Show.S01E04.mkv</code> and it joins its show, in the right season, with "up next" and auto-play of the next episode.</p></article>
+      <article class="card tilt" data-c="ai"><span class="tag ai">Local AI</span><h3>Search what's on screen</h3><p>CLIP looks at stills from every video and every photo. Search "a city at night" or "birthday cake" and jump to the scene.</p></article>
+      <article class="card tilt" data-c="ai"><span class="tag ai">Local AI</span><h3>Search what's said</h3><p>Whisper subtitles files that have none and translates foreign dialogue to English, so any line is searchable and one click from playing.</p></article>
+      <article class="card tilt" data-c="ai"><span class="tag ai">Local AI</span><h3>Writes its own catalogue</h3><p>A local LLM on Ollama reads the dialogue and the pictures and writes a synopsis, genres, mood and keywords. TMDB is optional.</p></article>
+      <article class="card tilt" data-c="ai"><span class="tag ai">Local AI</span><h3>Every model has a switch</h3><p>Turn CLIP, Whisper, the LLM or TMDB on and off from the Server page, paste your TMDB key there, and catch up older titles with one click.</p></article>
+      <article class="card tilt" data-c="people"><span class="tag">Accounts</span><h3>Accounts done properly</h3><p>Owner, admins and members, invite links, reset links, two-step sign-in with recovery codes, signed-in devices and an activity log.</p></article>
+      <article class="card tilt" data-c="people"><span class="tag">Accounts</span><h3>Per-library access</h3><p>Keep home videos for the family and films for everyone. Each library can be open to all, to admins, or to people you choose.</p></article>
+      <article class="card tilt" data-c="people"><span class="tag">Accounts</span><h3>API keys</h3><p><code>sfk_</code> keys, full or read-only, for scripts and other apps, with OpenAPI docs at <code>/api/docs</code>.</p></article>
+      <article class="card tilt" data-c="server"><span class="tag">Server</span><h3>Knows where your disk went</h3><p>Originals, streaming copies, low-speed versions, previews and models, measured per title and for the whole server.</p></article>
+      <article class="card tilt" data-c="server"><span class="tag">Server</span><h3>A queue you can watch</h3><p>Three lanes (quick media work, models, encodes) so a long encode never holds up a new file becoming playable.</p></article>
+      <article class="card tilt" data-c="server"><span class="tag">Server</span><h3>Upload from anywhere</h3><p>Send films from a laptop or phone straight into any library folder. Big files go in pieces, and a dropped connection picks up where it stopped.</p></article>
+      <article class="card tilt" data-c="server"><span class="tag">Server</span><h3>A trash with a safety net</h3><p>Delete a title and it waits in the trash for 30 days with its streaming copies and watch history. Restore it in one click, or let the server clear it.</p></article>
+      <article class="card tilt" data-c="server"><span class="tag">Server</span><h3>Web and Mac</h3><p>A fast web app for any browser, and a native Mac app with full-screen playback, AirPlay and HEVC.</p></article>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------------ screens -->
+  <section class="sect screens">
+    <div class="head rv">
+      <p class="eyebrow">Have a look</p>
+      <h2>Made to feel like the services you pay for.</h2>
+    </div>
+    <div class="tabs rv" role="tablist" aria-label="Screens">
+      <button class="on" data-shot="title">Title</button>
+      <button data-shot="show">TV show</button>
+      <button data-shot="search">Scene search</button>
+      <button data-shot="player">Player</button>
+      <button data-shot="server">Server</button>
+    </div>
+    <figure class="screen rv">
+      <div class="frame"><i></i><i></i><i></i></div>
+      <img id="shot" src="assets/shots/title.webp" alt="" width="1440" height="900" loading="lazy">
+      <figcaption id="shot-cap"></figcaption>
+    </figure>
+  </section>
+
+  <!-- ------------------------------------------------------------------ streaming -->
+  <section id="streaming" class="sect split">
+    <div class="rv">
+      <p class="eyebrow">Low-speed streaming</p>
+      <h2>Good on fibre. Still watchable on a train.</h2>
+      <p>When a film arrives, Surflex keeps the original and encodes smaller versions next to it, each capped at a bitrate a slower connection can sustain. The player measures your speed every few seconds and moves between them without a pause.</p>
+      <p class="muted">Drag the slider to see which version you'd get.</p>
+    </div>
+    <div class="ladder rv" id="ladder">
+      <label class="speed"><span>Your connection</span><b id="mbps">3.0 Mbit/s</b>
+        <input id="speed" type="range" min="0" max="1000" value="560" aria-label="Connection speed"></label>
+      <ul id="rungs"></ul>
+      <p class="pick" id="pick"></p>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------------ pipeline -->
+  <section class="sect">
+    <div class="head rv">
+      <p class="eyebrow">What happens to a file</p>
+      <h2>Playable in a minute. Understood soon after.</h2>
+      <p class="sub">Once the first two steps are done, a new file can be played. The rest fills in on its own, in three lanes, so a long encode never blocks anything new.</p>
+    </div>
+    <ol class="pipe">
+      <li class="rv"><b>Read</b><span>ffprobe: tracks, languages, HDR</span><em>media</em></li>
+      <li class="rv"><b>Prepare</b><span>HLS, every audio track, WebVTT</span><em>media</em></li>
+      <li class="rv"><b>Preview frames</b><span>scrub sprites and candidate stills</span><em>media</em></li>
+      <li class="rv gpu"><b>Look</b><span>CLIP: scenes, best still, "more like this"</span><em>GPU</em></li>
+      <li class="rv gpu"><b>Listen</b><span>Whisper: subtitles and dialogue search</span><em>GPU</em></li>
+      <li class="rv gpu"><b>Describe</b><span>local LLM: synopsis, genres, mood</span><em>GPU</em></li>
+      <li class="rv gpu"><b>Low-speed versions</b><span>1080p to 240p, H.264 on NVENC</span><em>GPU</em></li>
+    </ol>
+  </section>
+
+  <!-- ------------------------------------------------------------------ gpu -->
+  <section id="gpu" class="sect split">
+    <div class="rv">
+      <p class="eyebrow">GPU-only mode</p>
+      <h2>The heavy work goes to the graphics card. Or it waits.</h2>
+      <p>Turn on <code>SURFLEX_GPU_ONLY</code> and the models and encodes run on your NVIDIA GPU, never on the CPU. NVDEC decodes, <code>scale_cuda</code> resizes, NVENC encodes, and HDR is tone-mapped on the GPU too, so the frames never touch the processor.</p>
+      <p>If the GPU is busy or gone, the job waits and tries again later. The film still plays, and your computer stays quiet.</p>
+    </div>
+    <div class="bench rv">
+      <p class="cap">Measured on a laptop RTX 4060</p>
+      <div class="bar"><span>1080p film, 70 s · low-speed versions</span><div><i class="cpu" style="--w:100%"></i><em>x264 · ~63 CPU core-s</em></div><div><i style="--w:8.7%"></i><em>GPU · 5.5 core-s</em></div></div>
+      <div class="bar"><span>4K HDR 60 fps, 20 s</span><div><i class="cpu" style="--w:100%"></i><em>CPU tone mapping · 138 core-s</em></div><div><i style="--w:5.3%"></i><em>GPU · 7.3 core-s</em></div></div>
+      <div class="bar"><span>Whisper, 2 min of dialogue</span><div><i style="--w:100%"></i><em>6.1 s on the GPU, model load included</em></div></div>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------------ start -->
+  <section id="start" class="sect">
+    <div class="head rv">
+      <p class="eyebrow">Get started</p>
+      <h2>One folder of films. One command.</h2>
+      <p class="sub">You need Docker with Compose v2. Surflex starts scanning straight away.</p>
+    </div>
+    <div class="steps">
+      <div class="step rv"><span>1</span><h3>Get the code</h3>
+        <pre><code>git clone https://github.com/OpenVibes/surflex
+cd surflex/server && cp .env.example .env</code></pre><button class="copy" aria-label="Copy">Copy</button></div>
+      <div class="step rv"><span>2</span><h3>Point it at your films</h3>
+        <pre><code># server/.env
+SURFLEX_MEDIA=/path/to/your/videos</code></pre><button class="copy" aria-label="Copy">Copy</button></div>
+      <div class="step rv"><span>3</span><h3>Start it</h3>
+        <pre><code>docker compose up -d --build
+# open http://&lt;server&gt;:8830 and make the owner account</code></pre><button class="copy" aria-label="Copy">Copy</button></div>
+      <div class="step rv"><span>+</span><h3>Have an NVIDIA GPU?</h3>
+        <pre><code># with the NVIDIA Container Toolkit, add to server/.env:
+COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+SURFLEX_GPU_ONLY=on</code></pre><button class="copy" aria-label="Copy">Copy</button></div>
+    </div>
+  </section>
+
+  <section class="sect end rv">
+    <img src="assets/icon-256.png" alt="" width="72" height="72">
+    <h2>Your library deserves better than a folder.</h2>
+    <div class="cta"><a class="btn" href="https://github.com/OpenVibes/surflex">Get Surflex</a><a class="btn ghost" href="https://github.com/OpenVibes/surflex/releases">Mac app</a></div>
+  </section>
+</main>
+
+<footer>
+  <span>Surflex is MIT licensed. Made by <a href="https://github.com/OpenVibes">OpenVibes</a>.</span>
+  <span class="muted">Screenshots show a demo library of generated films. Surflex isn't affiliated with any streaming service.</span>
+</footer>
+<script src="main.js" type="module"></script>
+</body>
+</html>

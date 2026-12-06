@@ -64,10 +64,7 @@ export const icon = (name, cls = "") =>
   `<svg class="i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ""}</svg>`;
 
 export const logo = (cls = "") => `<span class="logo ${cls}" aria-label="Surflex">
-  <svg class="logo-mark" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="lg-${cls || "n"}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--surf)"/><stop offset="1" stop-color="var(--violet)"/></linearGradient></defs>
-  <rect x="1" y="1" width="38" height="38" rx="11" fill="url(#lg-${cls || "n"})"/>
-  <path d="M7 24.5c3.2 0 4.6-5.5 8.3-5.5s4.2 5.5 8.4 5.5 5-8.5 9.3-8.5" fill="none" stroke="#06070c" stroke-width="3.4" stroke-linecap="round"/>
-  <path d="M7 31c3.2 0 4.6-3.6 8.3-3.6s4.2 3.6 8.4 3.6 5-5.2 9.3-5.2" fill="none" stroke="#06070c" stroke-opacity=".45" stroke-width="2.6" stroke-linecap="round"/></svg>
+  <img class="logo-mark" src="icon-256.png" alt="" width="32" height="32" draggable="false">
   <span class="logo-word">surflex</span></span>`;
 
 // ---------------------------------------------------------------------- formatting
@@ -102,13 +99,15 @@ export const date = (ts) => ts ? new Date(ts * 1000).toLocaleDateString(undefine
 
 // ---------------------------------------------------------------------- toasts and dialogs
 
-export function toast(msg, kind = "") {
+export function toast(msg, kind = "", action = null) {
   let box = $("#toasts");
   if (!box) { box = el('<div id="toasts" role="status" aria-live="polite"></div>'); document.body.append(box); }
-  const t = el(`<div class="toast ${kind}">${esc(msg)}</div>`);
+  const t = el(`<div class="toast ${kind}">${esc(msg)}${action ? `<button type="button">${esc(action.label)}</button>` : ""}</div>`);
   box.append(t);
-  setTimeout(() => t.classList.add("out"), 3600);
-  setTimeout(() => t.remove(), 4000);
+  const life = action ? 8000 : 3600;
+  if (action) $("button", t).onclick = () => { t.remove(); action.run(); };
+  setTimeout(() => t.classList.add("out"), life);
+  setTimeout(() => t.remove(), life + 400);
 }
 
 export function dialog({ title, body = "", actions = [], wide = false, onOpen } = {}) {

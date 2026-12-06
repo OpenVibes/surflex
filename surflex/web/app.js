@@ -62,6 +62,8 @@ async function render() {
   try {
     if (page === "") await homeView(main, my);
     else if (page === "movies") await gridView(main, "movie", r.q, my);
+    else if (page === "shows") await gridView(main, "show", r.q, my);
+    else if (page === "show") await showView(main, arg, my);
     else if (page === "videos") await gridView(main, "video", r.q, my);
     else if (page === "photos") await photosView(main, my);
     else if (page === "list") await listView(main, my);
@@ -89,19 +91,20 @@ function shell() {
       <button class="icon-btn plain burger" aria-label="Menu">${icon("list")}</button>
       <a href="#/" aria-label="Home">${logo()}</a>
       <div class="nav-links">
-        <a href="#/" data-p="">Home</a><a href="#/movies" data-p="movies">Movies</a><a href="#/videos" data-p="videos">Home videos</a>
+        <a href="#/" data-p="">Home</a><a href="#/movies" data-p="movies">Movies</a><a href="#/shows" data-p="shows">Shows</a><a href="#/videos" data-p="videos">Home videos</a>
         <a href="#/photos" data-p="photos">Photos</a><a href="#/list" data-p="list">My list</a>
       </div>
       <div class="nav-right">
         <form class="nav-search" role="search"><button type="button" class="icon-btn" aria-label="Search">${icon("search")}</button>
           <input type="search" placeholder="Titles, lines, scenes…" aria-label="Search"></form>
+        ${me.admin ? `<a class="icon-btn nav-up" href="#/server/upload" aria-label="Upload" title="Upload a movie or video">${icon("upload")}</a>` : ""}
         <button class="avatar" aria-label="Account menu">${esc((me.name || me.email)[0].toUpperCase())}</button>
       </div>
       <div class="menu" role="menu">
         <div class="who"><b>${esc(me.name)}</b><small>${esc(me.email)}</small></div>
         <a href="#/account">${icon("user")} Account and security</a>
         <a href="#/account/keys">${icon("key")} API keys</a>
-        ${me.admin ? `<a href="#/server">${icon("server")} Server</a>` : ""}
+        ${me.admin ? `<a href="#/server/upload">${icon("upload")} Upload</a><a href="#/server/trash">${icon("trash")} Trash</a><a href="#/server">${icon("server")} Server</a>` : ""}
         <button data-out>${icon("logout")} Sign out</button>
       </div>
     </nav><main></main>`;
@@ -124,15 +127,22 @@ function shell() {
 }
 
 function setActive(page) {
-  $$(".nav-links a").forEach((a) => a.classList.toggle("on", a.dataset.p === page));
-  $(".nav")?.classList.toggle("solid", scrollY > 30 || !["", "title"].includes(page));
+  const p = page === "show" ? "shows" : page;
+  $$(".nav-links a").forEach((a) => a.classList.toggle("on", a.dataset.p === p));
+  $(".nav")?.classList.toggle("solid", scrollY > 30 || !["", "title", "show"].includes(page));
 }
 
 // ---------------------------------------------------------------------- cards and rows
 
+const epLabel = (c) => `S${c.season ?? 1} E${c.episode ?? "?"}`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const cardKey = (c) => (c.kind === "show" ? `show:${c.show}` : c.id);
+
 function metaLine(c) {
   const bits = [];
   if (c.kind === "photo") return date(c.taken);
+  if (c.kind === "show") return [c.seasons > 1 ? plural(c.seasons, "season") : null, plural(c.episodes, "episode"), c.genres?.[0]].filter(Boolean).map(esc).join(" · ");
+  if (c.kind === "episode") return [epLabel(c), c.title, c.duration ? dur(c.duration) : null].filter(Boolean).map(esc).join(" · ");
   if (c.kind === "video" && c.taken) bits.push(date(c.taken));
   else if (c.year) bits.push(c.year);
   if (c.duration) bits.push(dur(c.duration));
@@ -147,21 +157,25 @@ export function cardHTML(c, i = 0) {
     return `<a class="card photo rv" href="#/photos?open=${esc(c.id)}" data-photo="${esc(c.id)}" style="${accent}--d:${Math.min(i, 10) * 35}ms">${img}<span class="shine"></span></a>`;
   }
   const badges = [];
-  if (!c.playable) badges.push(`<span class="chip gold">Preparing</span>`);
+  if (c.kind === "show" && c.new_episode) badges.push(`<span class="chip red">New episode</span>`);
+  if (!c.playable && c.kind !== "show") badges.push(`<span class="chip gold">Preparing</span>`);
   if (c.res === "4K") badges.push(`<span class="chip">4K</span>`);
   if (c.hdr) badges.push(`<span class="chip violet">HDR</span>`);
   if (c.versions > 1) badges.push(`<span class="chip">${c.versions} versions</span>`);
-  return `<a class="card rv" href="#/title/${esc(c.id)}" data-id="${esc(c.id)}" style="${accent}--d:${Math.min(i, 10) * 35}ms">
+  const href = c.kind === "show" ? `#/show/${encodeURIComponent(c.show)}` : `#/title/${esc(c.id)}`;
+  const name = c.kind === "episode" || c.kind === "show" ? c.series : c.title;
+  const playId = c.kind === "show" ? c.next?.id : c.playable ? c.id : null;
+  return `<a class="card rv" href="${href}" data-id="${esc(cardKey(c))}" style="${accent}--d:${Math.min(i, 10) * 35}ms">
     ${img}<div class="flip"></div><span class="shine"></span>
     <div class="badges">${badges.join("")}</div>
-    <div class="cap"><b>${esc(c.title)}</b><small>${metaLine(c)}</small></div>
-    ${c.playable ? `<div class="hov"><button class="mini play" data-play="${esc(c.id)}" aria-label="Play ${esc(c.title)}">${icon("play")}</button></div>` : ""}
+    <div class="cap"><b>${esc(name)}</b><small>${metaLine(c)}</small></div>
+    ${playId ? `<div class="hov"><button class="mini play" data-play="${esc(playId)}" aria-label="Play ${esc(name)}">${icon("play")}</button></div>` : ""}
     ${c.progress > 0.01 && !c.finished ? `<div class="prog"><i style="width:${Math.min(100, c.progress * 100).toFixed(1)}%"></i></div>` : ""}
   </a>`;
 }
 
 export function wireCards(scope, cards) {
-  const byId = Object.fromEntries(cards.map((c) => [c.id, c]));
+  const byId = Object.fromEntries(cards.map((c) => [cardKey(c), c]));
   $$(".card[data-id]", scope).forEach((n) => {
     const c = byId[n.dataset.id];
     tilt(n, 4);
@@ -183,7 +197,8 @@ function rowHTML(row) {
   const photos = row.kind === "photo";
   const more = row.genre ? `<a href="#/movies?genre=${encodeURIComponent(row.genre)}">See all</a>` :
     row.id === "home-videos" ? `<a href="#/videos">See all</a>` : photos ? `<a href="#/photos">See all</a>` :
-    row.id === "mylist" ? `<a href="#/list">See all</a>` : row.id === "new" ? `<a href="#/movies">See all</a>` : "";
+    row.id === "mylist" ? `<a href="#/list">See all</a>` : row.id === "new" ? `<a href="#/movies">See all</a>` :
+    row.id === "shows" ? `<a href="#/shows">See all</a>` : "";
   return `<section class="row" data-row="${esc(row.id)}"><div class="row-head"><h2>${esc(row.title)}</h2>${more}</div>
     <div class="rail-wrap"><button class="rail-btn l" aria-label="Scroll left" disabled>${icon("back")}</button>
     <div class="rail ${photos ? "photos" : ""}">${row.items.map(cardHTML).join("")}</div>
@@ -224,7 +239,7 @@ async function homeView(main, my) {
 function heroHTML(h) {
   const meta = [h.year, dur(h.duration), h.res, h.genres?.slice(0, 2).join(", ")].filter(Boolean);
   const kicker = h.kind === "video" ? "Home video" : h.progress > 0.02 ? "Keep watching" : "Featured tonight";
-  return `<section class="hero" style="--accent:${esc(h.accent || "#2ee6c5")}">
+  return `<section class="hero" style="--accent:${esc(h.accent || "#f0261a")}">
     <img class="hero-bg" src="${esc(m(h.backdrop))}" alt="">
     <div class="hero-body">
       <span class="kicker"><span class="bar"></span>${esc(kicker)}</span>
@@ -232,7 +247,7 @@ function heroHTML(h) {
       <div class="meta">${meta.map((x, i) => `${i ? '<span class="dot"></span>' : ""}<span>${esc(x)}</span>`).join("")}${h.hdr ? '<span class="chip violet">HDR</span>' : ""}</div>
       ${h.overview ? `<p class="ov">${esc(h.overview)}</p>` : `<p class="ov"></p>`}
       <div class="acts">
-        ${h.playable ? `<a class="btn primary big" href="#/watch/${esc(h.id)}" style="--glow:${esc(h.accent || "#2ee6c5")}">${icon("play")} ${h.progress > 0.02 ? "Resume" : "Play"}</a>` : ""}
+        ${h.playable ? `<a class="btn primary big" href="#/watch/${esc(h.id)}" style="--glow:${esc(h.accent || "#f0261a")}">${icon("play")} ${h.progress > 0.02 ? "Resume" : "Play"}</a>` : ""}
         <a class="btn ghost big" href="#/title/${esc(h.id)}">${icon("info")} More info</a>
       </div>
     </div>
@@ -286,18 +301,23 @@ async function gridView(main, kind, q, my) {
     kind === "movie" ? api("/genres") : Promise.resolve([]),
   ]);
   if (my !== renderToken) return;
-  const title = kind === "movie" ? (genre || "Movies") : "Home videos";
+  const title = kind === "movie" ? (genre || "Movies") : kind === "show" ? "TV shows" : "Home videos";
   const sorts = kind === "movie" ? [["added", "Recently added"], ["title", "A–Z"], ["year", "Year"], ["length", "Length"]]
+    : kind === "show" ? [["added", "Latest episode"], ["title", "A–Z"], ["year", "Year"]]
     : [["taken", "Date"], ["added", "Recently added"], ["title", "A–Z"], ["length", "Length"]];
+  const noun = { movie: "titles", show: "shows", video: "videos" }[kind];
+  const empty = { movie: ["film", "No movies yet", "Files show up here after the server finds them."],
+    show: ["film", "No shows yet", "Episodes named like Show.Name.S01E02 are grouped into their show here."],
+    video: ["video", "No home videos yet", "Files show up here after the server finds them."] }[kind];
   main.innerHTML = `<div class="page">
-    <div class="page-head"><h1 id="pt">${esc(title)}</h1><span class="muted">${items.length} ${kind === "movie" ? "titles" : "videos"}</span><span class="spacer"></span>
+    <div class="page-head"><h1 id="pt">${esc(title)}</h1><span class="muted">${items.length} ${noun}</span><span class="spacer"></span>
       <select id="sort" style="width:auto" aria-label="Sort">${sorts.map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     ${genres.length ? `<div class="filters"><button class="pill ${genre ? "" : "on"}" data-g="">All</button>${genres.map((g) => `<button class="pill ${g.name === genre ? "on" : ""}" data-g="${esc(g.name)}">${esc(g.name)}<small>${g.count}</small></button>`).join("")}</div>` : ""}
     ${items.length ? `<div class="grid">${items.map(cardHTML).join("")}</div>` :
-      `<div class="empty">${icon(kind === "movie" ? "film" : "video")}<h3>No ${kind === "movie" ? "movies" : "home videos"} yet</h3><p>Files show up here after the server finds them.</p></div>`}
+      `<div class="empty">${icon(empty[0])}<h3>${empty[1]}</h3><p>${empty[2]}</p></div>`}
   </div>`;
   scramble($("#pt", main), title);
-  const base = kind === "movie" ? "#/movies" : "#/videos";
+  const base = { movie: "#/movies", show: "#/shows", video: "#/videos" }[kind];
   const link = (g, s) => { const p = new URLSearchParams(); if (g) p.set("genre", g); if (s && s !== (kind === "video" ? "taken" : "added")) p.set("sort", s); const qs = p.toString(); return base + (qs ? "?" + qs : ""); };
   $$(".pill", main).forEach((b) => b.onclick = () => go(link(b.dataset.g, sort)));
   $("#sort", main).onchange = (e) => go(link(genre, e.target.value));
@@ -426,6 +446,63 @@ function resultsHTML(r) {
   return parts.join("") || `<div class="empty">${icon("search")}<h3>Nothing matched “${esc(r.q)}”</h3><p>Search looks at titles, plots, what's said, and what's in the pictures.</p></div>`;
 }
 
+// ---------------------------------------------------------------------- show page (a series and its episodes)
+
+async function showView(main, key, my) {
+  const d = await api(`/shows/${encodeURIComponent(key)}`);
+  if (my !== renderToken) return;
+  const want = parseInt(route().q.get("season") || "") || d.next?.season || d.season_list[0]?.season;
+  const season = d.season_list.find((s) => s.season === want) || d.season_list[0];
+  const nx = d.next;
+  const all = d.season_list.flatMap((s) => s.episodes);
+  const started = all.some((e) => e.progress > 0.01 || e.finished);
+  const nxCard = nx && all.find((e) => e.id === nx.id);
+  const resume = nxCard && nxCard.progress > 0.01 && !nxCard.finished;
+  const back = d.backdrop ? m(d.backdrop) : "";
+  main.innerHTML = `<div class="title-page">
+    <section class="title-top">${back ? `<img src="${esc(back)}" alt="">` : ""}
+      <div class="title-body">
+        <span class="kicker"><span class="bar"></span>Series</span>
+        <h1 id="tt">${esc(d.series)}</h1>
+        <div class="meta">${[d.year, d.seasons > 1 ? plural(d.seasons, "season") : null, plural(d.episodes, "episode")].filter(Boolean).map((x) => `<span class="chip">${esc(x)}</span>`).join("")}
+          ${d.genres.map((g) => `<span class="chip surf">${esc(g)}</span>`).join("")}${d.new_episode ? '<span class="chip red">New episode</span>' : ""}</div>
+        ${d.overview ? `<p class="ov">${esc(d.overview)}</p>` : ""}
+        <div class="title-acts">
+          ${nx ? `<a class="btn primary big" href="#/watch/${esc(nx.id)}">${icon("play")} ${resume ? "Resume" : started ? "Play" : "Start"} ${esc(epLabel(nx))}</a>` : ""}
+          ${state.me.admin ? `<button class="icon-btn" id="del" aria-label="Delete show" title="Delete show">${icon("trash")}</button>` : ""}
+        </div>
+      </div>
+    </section>
+    <section class="show-main">
+      <div class="season-head"><h2>Episodes</h2>
+        ${d.season_list.length > 1 ? `<div class="filters" style="margin:0">${d.season_list.map((s) => `<button class="pill ${s === season ? "on" : ""}" data-season="${s.season}">Season ${s.season}<small>${s.episodes.length}</small></button>`).join("")}</div>`
+          : `<span class="muted">Season ${season.season}</span>`}
+        <span class="spacer"></span><span class="muted">${esc(bytesSafe(d.disk || 0))} of streams and previews on the server</span></div>
+      <ol class="episodes">${season.episodes.map((e, i) => episodeRow(e, i)).join("")}</ol>
+    </section></div>`;
+  splitIn($("#tt", main));
+  $$("[data-season]", main).forEach((b) => b.onclick = () => go(`#/show/${encodeURIComponent(key)}?season=${b.dataset.season}`));
+  $("#del", main)?.addEventListener("click", () => deleteShow(d, key));
+  main.addEventListener("click", (e) => {
+    const p = e.target.closest("[data-play]");
+    if (p) { e.preventDefault(); go(`#/watch/${p.dataset.play}`); }
+  });
+}
+
+function episodeRow(e, i) {
+  const img = e.card ? `<img loading="lazy" src="${esc(m(e.card))}" alt="">` : `<div class="ph"><span>${esc(epLabel(e))}</span></div>`;
+  return `<li class="episode rv" style="--d:${Math.min(i, 10) * 35}ms">
+    <a class="ep-thumb" href="#/title/${esc(e.id)}">${img}
+      ${e.playable ? `<button class="mini play" data-play="${esc(e.id)}" aria-label="Play episode ${esc(e.episode)}">${icon("play")}</button>` : `<span class="chip gold">Preparing</span>`}
+      ${e.progress > 0.01 && !e.finished ? `<div class="prog"><i style="width:${Math.min(100, e.progress * 100).toFixed(1)}%"></i></div>` : ""}</a>
+    <a class="ep-body" href="#/title/${esc(e.id)}">
+      <div class="ep-top"><span class="ep-n">${esc(e.episode ?? "")}</span><b>${esc(e.title)}</b>
+        ${e.finished ? `<span class="chip">${icon("check")} Watched</span>` : ""}<span class="spacer"></span><span class="muted">${e.duration ? esc(dur(e.duration)) : ""}</span></div>
+      ${e.overview ? `<p>${esc(e.overview)}</p>` : `<p class="muted">${e.status === "ready" ? "" : "Surflex is still learning about this episode."}</p>`}
+      ${e.versions > 1 ? `<small class="muted">${e.versions} versions</small>` : ""}
+    </a></li>`;
+}
+
 // ---------------------------------------------------------------------- title page
 
 async function titleView(main, id, my) {
@@ -439,21 +516,24 @@ async function titleView(main, id, my) {
   const src = { ai: "Written by Surflex's local AI from the dialogue and pictures.", tmdb: "From The Movie Database.", user: "" }[d.overview_src] || "";
   const back = d.backdrop ? m(d.backdrop) : "";
   main.innerHTML = `<div class="title-page">
-    <section class="title-top" style="--accent:${esc(d.accent || "#2ee6c5")}">${back ? `<img src="${esc(back)}" alt="">` : ""}
+    <section class="title-top" style="--accent:${esc(d.accent || "#f0261a")}">${back ? `<img src="${esc(back)}" alt="">` : ""}
       <div class="title-body">
-        <span class="kicker"><span class="bar"></span>${d.kind === "movie" ? "Movie" : "Home video"}${d.mood ? ` · ${esc(d.mood)}` : ""}</span>
+        <span class="kicker"><span class="bar"></span>${d.kind === "episode" ? `<a href="#/show/${encodeURIComponent(d.show)}">${esc(d.series)}</a> · ${epLabel(d)}` : d.kind === "movie" ? "Movie" : "Home video"}${d.mood ? ` · ${esc(d.mood)}` : ""}</span>
         <h1 id="tt">${esc(d.title)}</h1>
         <div class="meta">${res.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}${d.hdr ? '<span class="chip violet">HDR</span>' : ""}
           ${d.genres.map((g) => `<a class="chip surf" href="#/movies?genre=${encodeURIComponent(g)}">${esc(g)}</a>`).join("")}${d.maturity ? `<span class="chip">${esc({ all: "All ages", teen: "13+", adult: "18+" }[d.maturity] || d.maturity)}</span>` : ""}</div>
         ${d.overview ? `<p class="ov">${esc(d.overview)}</p>${src ? `<div class="ai-note">${icon(d.overview_src === "ai" ? "sparkle" : "info")}${esc(src)}</div>` : ""}` : ""}
         <div class="title-acts">
-          ${d.playable ? `<a class="btn primary big" href="#/watch/${esc(d.id)}" style="--glow:${esc(d.accent || "#2ee6c5")}">${icon("play")} ${resume ? `Resume · ${clock(d.duration - d.position)} left` : "Play"}</a>`
+          ${d.playable ? `<a class="btn primary big" href="#/watch/${esc(d.id)}" style="--glow:${esc(d.accent || "#f0261a")}">${icon("play")} ${resume ? `Resume · ${clock(d.duration - d.position)} left` : "Play"}</a>`
             : `<span class="btn ghost big" aria-disabled="true">${d.status === "error" ? "Couldn't prepare this file" : "Preparing for streaming…"}</span>`}
           ${resume ? `<a class="btn ghost big" href="#/watch/${esc(d.id)}?t=0">${icon("refresh")} Start over</a>` : ""}
+          ${d.next_episode ? `<a class="btn ghost big" href="#/title/${esc(d.next_episode.id)}">${icon("play")} Next: ${esc(epLabel(d.next_episode))}</a>` : ""}
+          ${d.kind === "episode" ? `<a class="btn ghost big" href="#/show/${encodeURIComponent(d.show)}">${icon("list")} All episodes</a>` : ""}
           <button class="icon-btn ${d.in_list ? "on" : ""}" id="mylist" aria-label="${d.in_list ? "Remove from my list" : "Add to my list"}" title="My list">${icon(d.in_list ? "check" : "plus")}</button>
           <button class="icon-btn ${d.rating > 0 ? "on" : ""}" data-rate="1" aria-label="I like this" title="I like this">${icon("up")}</button>
           <button class="icon-btn ${d.rating < 0 ? "on" : ""}" data-rate="-1" aria-label="Not for me" title="Not for me">${icon("down")}</button>
-          ${state.me.admin ? `<button class="icon-btn" id="edit" aria-label="Edit details" title="Edit details">${icon("edit")}</button>` : ""}
+          ${state.me.admin ? `<button class="icon-btn" id="edit" aria-label="Edit details" title="Edit details">${icon("edit")}</button>
+            <button class="icon-btn" id="del" aria-label="Delete" title="Delete">${icon("trash")}</button>` : ""}
         </div>
         ${resume ? `<div class="resume-bar"><i style="width:${(pos * 100).toFixed(1)}%"></i></div>` : ""}
       </div>
@@ -477,6 +557,7 @@ async function titleView(main, id, my) {
           ${d.taken && d.kind === "video" ? `<div><dt>Recorded</dt><dd>${esc(date(d.taken))}</dd></div>` : ""}
           ${d.vcodec ? `<div><dt>File</dt><dd>${esc((d.vcodec || "").toUpperCase())}${d.width ? ` · ${d.width}×${d.height}` : ""}${d.size ? ` · ${esc(bytesSafe(d.size))}` : ""}</dd></div>` : ""}
           ${d.path_name ? `<div><dt>On disk</dt><dd style="word-break:break-all">${esc(d.path_name)}</dd></div>` : ""}
+          ${d.storage ? storageFacts(d.storage) : ""}
         </dl>
         ${state.me.admin ? `<div class="pipeline">${d.pipeline.map((p) => `<div class="stage ${esc(p.state)}" title="${esc(p.error || p.note || "")}"><span class="dot"></span><span>${esc(p.label)}<br><small>${esc(p.error ? "Failed: " + p.error : p.note || p.state)}</small></span>
           ${["failed", "done", "skipped"].includes(p.state) ? `<button class="btn sm ghost" data-redo="${esc(p.stage)}">Redo</button>` : p.state === "running" ? `<small>${Math.round((p.progress || 0) * 100)}%</small>` : ""}</div>`).join("")}</div>` : ""}
@@ -507,6 +588,7 @@ async function titleView(main, id, my) {
     toast(d.in_list ? "Added to my list" : "Removed from my list");
   };
   $("#edit", main)?.addEventListener("click", () => editDetails(d));
+  $("#del", main)?.addEventListener("click", () => deleteTitle(d));
   const form = $(".inside", main);
   if (form) form.onsubmit = async (e) => {
     e.preventDefault();
@@ -526,6 +608,16 @@ async function titleView(main, id, my) {
   }
 }
 
+function storageFacts(st) {
+  const low = st.versions?.length ? ` <small class="muted">(${st.versions.map((v) => `${esc(v.name)}${v.kbps ? ` ≈ ${(v.kbps / 1000).toFixed(1)} Mbps` : ""}`).join(", ")})</small>` : "";
+  return `<div><dt>Space on the server</dt><dd class="space">
+    <span><b>${esc(bytesSafe(st.total))}</b> in all</span>
+    <span>Original file <i>${esc(bytesSafe(st.original))}</i></span>
+    <span>Streaming copy <i>${esc(bytesSafe(st.streams))}</i></span>
+    ${st.ladder ? `<span>Low-speed versions <i>${esc(bytesSafe(st.ladder))}</i>${low}</span>` : `<span class="muted">Low-speed versions: not made yet</span>`}
+    <span>Previews and artwork <i>${esc(bytesSafe(st.pictures + st.subtitles))}</i></span></dd></div>`;
+}
+
 const bytesSafe = (n) => { const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return `${n.toFixed(i > 2 ? 1 : 0)} ${u[i]}`; };
 
 async function editDetails(d) {
@@ -534,17 +626,74 @@ async function editDetails(d) {
     title: "Edit details", wide: true,
     body: `<label class="field"><span>Title</span><input type="text" id="e-title" value="${esc(d.title)}"></label>
       <div class="two"><label class="field"><span>Year</span><input type="number" id="e-year" value="${esc(d.year || "")}"></label>
-      <label class="field"><span>Kind</span><select id="e-kind"><option value="movie" ${d.kind === "movie" ? "selected" : ""}>Movie</option><option value="video" ${d.kind === "video" ? "selected" : ""}>Home video</option></select></label></div>
+      <label class="field"><span>Kind</span><select id="e-kind"><option value="movie" ${d.kind === "movie" ? "selected" : ""}>Movie</option><option value="episode" ${d.kind === "episode" ? "selected" : ""}>TV episode</option><option value="video" ${d.kind === "video" ? "selected" : ""}>Home video</option></select></label></div>
+      <div class="ep-fields ${d.kind === "episode" ? "" : "hidden"}"><label class="field"><span>Show</span><input type="text" id="e-series" value="${esc(d.series || "")}"></label>
+      <div class="two"><label class="field"><span>Season</span><input type="number" min="0" id="e-season" value="${esc(d.season ?? 1)}"></label>
+      <label class="field"><span>Episode</span><input type="number" min="0" id="e-episode" value="${esc(d.episode ?? 1)}"></label></div></div>
       <label class="field"><span>Overview</span><textarea id="e-ov">${esc(d.overview || "")}</textarea></label>
       <div class="field"><span>Genres</span><div class="filters" style="margin:0">${all.map((g) => `<button type="button" class="pill ${d.genres.includes(g) ? "on" : ""}" data-gg="${g}">${g}</button>`).join("")}</div></div>
       <small class="muted">What you change here is kept: rescans and the AI won't overwrite it.</small>`,
-    onOpen: (box) => box.addEventListener("click", (e) => { const b = e.target.closest("[data-gg]"); if (b) b.classList.toggle("on"); }),
+    onOpen: (box) => {
+      box.addEventListener("click", (e) => { const b = e.target.closest("[data-gg]"); if (b) b.classList.toggle("on"); });
+      $("#e-kind", box).onchange = (e) => $(".ep-fields", box).classList.toggle("hidden", e.target.value !== "episode");
+    },
     actions: [{ label: "Cancel", result: null }, { label: "Save", value: (box) => ({
       title: $("#e-title", box).value, year: parseInt($("#e-year", box).value) || 0, overview: $("#e-ov", box).value,
-      kind: $("#e-kind", box).value, genres: $$("[data-gg].on", box).map((b) => b.dataset.gg) }) }],
+      kind: $("#e-kind", box).value, genres: $$("[data-gg].on", box).map((b) => b.dataset.gg),
+      ...($("#e-kind", box).value === "episode" ? { series: $("#e-series", box).value,
+        season: parseInt($("#e-season", box).value) || 0, episode: parseInt($("#e-episode", box).value) || 0 } : {}) }) }],
   });
   if (!v) return;
   try { await api(`/items/${d.id}`, { method: "PATCH", body: v }); toast("Saved"); render(); }
+  catch (e) { toast(e.message, "bad"); }
+}
+
+// ---------------------------------------------------------------------- delete (to the trash)
+
+function trashNote(days, many = false) {
+  return `<p class="muted" style="margin:12px 0 0">${many ? "They go" : "It goes"} to the <b>Trash</b>: the original ${many ? "files" : "file"} plus the streaming copies, previews and subtitles Surflex made.
+    You can put it back from there for ${days || 30} days. After that the server deletes it for good.</p>`;
+}
+
+function moved(entry, back) {
+  toast(entry.partial ? `Partly moved: ${entry.partial}` : `“${entry.title}” moved to the trash`, entry.partial ? "bad" : "", {
+    label: "Undo",
+    run: async () => {
+      try { await api(`/admin/trash/${entry.id}/restore`, { method: "POST" }); toast("Put back"); render(); }
+      catch (e) { toast(e.message, "bad"); }
+    },
+  });
+  go(back);
+}
+
+async function deleteTitle(d) {
+  const n = d.versions.length;
+  const what = d.kind === "episode" ? `${d.series} · ${epLabel(d)}` : d.title;
+  const actions = [{ label: "Cancel", result: null }];
+  if (n > 1) actions.push({ label: "Only this version", kind: "ghost", result: "item" });
+  actions.push({ label: n > 1 ? `Delete all ${n} versions` : "Move to trash", kind: "danger", result: "title" });
+  const scope = await dialog({
+    title: `Delete “${what}”?`,
+    body: `${n > 1 ? `<p>There are ${n} versions of this ${d.kind === "episode" ? "episode" : "movie"}: ${d.versions.map((v) => `<b>${esc(v.edition)}${v.res && !v.edition.includes(v.res) ? ` ${esc(v.res)}` : ""}</b>`).join(", ")}. You're on <b>${esc(d.versions.find((v) => v.current)?.edition || "")}</b>.</p>` : ""}
+      ${d.path_name ? `<p class="muted" style="word-break:break-all;margin:0">${esc(d.path_name)}</p>` : ""}${trashNote(d.trash_days, n > 1)}`,
+    actions,
+  });
+  if (!scope) return;
+  try {
+    const e = await api(`/items/${d.id}/trash`, { method: "POST", body: { scope } });
+    const back = d.kind === "episode" && d.show ? `#/show/${encodeURIComponent(d.show)}` : d.kind === "video" ? "#/videos" : "#/movies";
+    moved(e, scope === "item" && n > 1 ? `#/title/${d.versions.find((v) => !v.current).id}` : back);
+  } catch (e) { toast(e.message, "bad"); }
+}
+
+async function deleteShow(d, key) {
+  const ok = await dialog({
+    title: `Delete “${d.series}”?`,
+    body: `<p>All ${plural(d.episodes, "episode")}${d.seasons > 1 ? ` in ${d.seasons} seasons` : ""} go, with every version of each.</p>${trashNote(d.trash_days, true)}`,
+    actions: [{ label: "Cancel", result: false }, { label: "Delete show", kind: "danger", result: true }],
+  });
+  if (!ok) return;
+  try { moved(await api(`/shows/${encodeURIComponent(key)}/trash`, { method: "POST" }), "#/shows"); }
   catch (e) { toast(e.message, "bad"); }
 }
 

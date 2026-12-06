@@ -72,6 +72,13 @@ def test_identify():
     wa = parse("Videos/VID-20261108-WA0004.mp4")
     assert wa["kind"] == "video" and wa["title"] == "8 Nov 2026 · WhatsApp"
     assert parse("x/IMG_0001.HEIC")["kind"] == "photo"
+    ep = parse("Movies/Night.Harbor.S04E06.The.Long.Tide.1080P.Hindi.English.Esubs.ExampleSite.zone.mkv")
+    assert (ep["kind"], ep["series"], ep["season"], ep["episode"], ep["title"]) == \
+        ("episode", "Night Harbor", 4, 6, "The Long Tide")
+    ep2 = parse("Downloads/Night.Harbor.S04E07.1080p.WEB.mkv")
+    assert ep2["series_key"] == ep["series_key"] and ep2["title"] == "Episode 7"
+    assert parse("Movies/Riverbend-The.Movie.2026.1080p.HDTC.Hindi-LiNE.HC-ESub.x264-ReleaseGroup.mkv")["title"] \
+        == "Riverbend: The Movie"
 
 
 def test_vtt_roundtrip():
@@ -202,6 +209,87 @@ def test_pipeline_streaming_search_and_access(env):
 
 
 @pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg")
+def test_shows_low_speed_versions_and_storage(env):
+    s, media = env
+    make_movie(media / "Movies" / "Harbour.Watch.S01E02.The.Fog.1080p.WEB.mkv", 8)
+    make_movie(media / "Movies" / "Harbour.Watch.S01E01.Pilot.1080p.WEB.mkv", 8)
+    with TestClient(create_app(s)) as c:
+        h = owner(c)
+        c.post("/api/v1/admin/scan", headers=h)
+        jobs = wait_ready(c, h, 16)
+        assert not [j for j in jobs if j["state"] == "failed"]
+        assert c.get("/api/v1/browse?kind=movie", headers=h).json() == []
+
+        shows = c.get("/api/v1/browse?kind=show", headers=h).json()
+        assert len(shows) == 1 and shows[0]["title"] == "Harbour Watch" and shows[0]["episodes"] == 2
+        show = c.get(f"/api/v1/shows/{shows[0]['show']}", headers=h).json()
+        eps = show["season_list"][0]["episodes"]
+        assert [e["episode"] for e in eps] == [1, 2] and eps[0]["title"] == "Pilot"
+        assert show["next"]["episode"] == 1
+        rows = {r["id"]: r for r in c.get("/api/v1/home", headers=h).json()["rows"]}
+        assert rows["shows"]["items"][0]["show"] == shows[0]["show"]
+
+        # the player gets the next episode, and the stream has a low-speed version next to the original
+        play = c.get(f"/api/v1/items/{eps[0]['id']}/play", headers=h).json()
+        assert play["next"]["id"] == eps[1]["id"] and play["series"] == "Harbour Watch"
+        master = c.get(play["hls"]).text
+        assert "v/index.m3u8" in master and "q240/index.m3u8" in master
+        assert master.count("#EXT-X-STREAM-INF") == 2 and 'AUDIO="group_aud"' in master.split("q240")[0].split("\n")[-2]
+        base = play["hls"].rsplit("/", 1)[0]
+        low = c.get(f"{base}/q240/index.m3u8").text
+        seg = next(line for line in low.splitlines() if line.endswith(".m4s"))
+        assert c.get(f"{base}/q240/{seg}").status_code == 200
+        assert play["versions"] == [{"height": 240, "name": "240p"}]
+
+        # finishing an episode moves "up next" along
+        c.post(f"/api/v1/items/{eps[0]['id']}/progress", json={"position": 8, "duration": 8, "started": True}, headers=h)
+        assert c.get(f"/api/v1/shows/{shows[0]['show']}", headers=h).json()["next"]["episode"] == 2
+
+        # disk use: per title and for the whole server
+        d = c.get(f"/api/v1/items/{eps[0]['id']}", headers=h).json()
+        st = d["storage"]
+        assert st["original"] > 0 and st["streams"] > 0 and st["ladder"] > 0 and st["pictures"] > 0
+        assert st["versions"][0]["name"] == "240p"
+        o = c.get("/api/v1/admin/overview", headers=h).json()
+        assert o["storage"]["ladder"] > 0 and o["storage"]["surflex"] >= o["storage"]["streams"] + o["storage"]["ladder"]
+        assert o["counts"]["shows"] == 1 and o["counts"]["episodes"] == 2
+
+        # a new episode joins the same show on the next scan
+        make_movie(media / "Movies" / "Harbour.Watch.S01E03.1080p.WEB.mkv", 8)
+        c.post("/api/v1/admin/scan", headers=h)
+        wait_ready(c, h, 24)
+        shows = c.get("/api/v1/browse?kind=show", headers=h).json()
+        assert len(shows) == 1 and shows[0]["episodes"] == 3
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg")
+def test_gpu_only_waits_instead_of_using_the_cpu(env, monkeypatch):
+    import dataclasses
+    from surflex import media
+    monkeypatch.setattr(media, "nvenc_ok", lambda fresh=False: False)  # no GPU here
+    s, root = env
+    s = dataclasses.replace(s, gpu_only=True)
+    make_movie(root / "Movies" / "Night.Ferry.2021.1080p.WEB.mkv", 8)
+    with TestClient(create_app(s)) as c:
+        h = owner(c)
+        c.post("/api/v1/admin/scan", headers=h)
+        jobs = wait_ready(c, h, 8)
+        waiting = [j for j in jobs if j["state"] == "waiting"]
+        assert [j["stage"] for j in waiting] == ["ladder"] and "GPU" in waiting[0]["note"]
+        assert not [j for j in jobs if j["state"] == "failed"]
+        counts = c.get("/api/v1/admin/jobs", headers=h).json()["counts"]
+        assert counts["waiting"] == 1
+        # it plays (original only), and nothing was encoded on the CPU
+        movie = c.get("/api/v1/browse?kind=movie", headers=h).json()[0]
+        play = c.get(f"/api/v1/items/{movie['id']}/play", headers=h).json()
+        master = c.get(play["hls"]).text
+        assert "v/index.m3u8" in master and "q240" not in master and play["versions"] == []
+        # asking again doesn't add a second job while one is waiting
+        c.post("/api/v1/admin/scan", headers=h)
+        assert c.get("/api/v1/admin/jobs", headers=h).json()["counts"]["waiting"] == 1
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg")
 def test_upload(env):
     s, media = env
     with TestClient(create_app(s)) as c:
@@ -221,3 +309,195 @@ def test_upload(env):
         wait_ready(c, h, 7)
         vids = c.get("/api/v1/browse?kind=video", headers=h).json()
         assert vids and vids[0]["title"] == "Birthday party" and vids[0]["playable"]
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg")
+def test_trash_restore_and_delete_for_good(env):
+    s, media = env
+    folder = media / "Movies" / "Lake House (2020)"
+    folder.mkdir()
+    a = folder / "Lake.House.2020.1080p.WEB.mkv"
+    b = media / "Movies" / "Lake.House.2020.Directors.Cut.720p.mkv"
+    make_movie(a, 6)
+    make_movie(b, 6)
+    with TestClient(create_app(s)) as c:
+        h = owner(c)
+        c.post("/api/v1/admin/scan", headers=h)
+        wait_ready(c, h, 10)
+        movies = c.get("/api/v1/browse?kind=movie", headers=h).json()
+        assert len(movies) == 1 and movies[0]["versions"] == 2
+        mid = movies[0]["id"]
+        ids = [v["id"] for v in c.get(f"/api/v1/items/{mid}", headers=h).json()["versions"]]
+        assert c.get(f"/api/v1/items/{mid}", headers=h).json()["trash_days"] == 30
+        c.put(f"/api/v1/items/{mid}/mylist", headers=h)
+
+        # members can't delete
+        inv = c.post("/api/v1/admin/invites", json={"role": "member"}, headers=h).json()["link"].split("/")[-1]
+        bh = {"Authorization": "Bearer " + c.post(f"/api/v1/auth/link/{inv}",
+                                                    json={"password": PW, "email": "m@example.com"}).json()["token"]}
+        assert c.post(f"/api/v1/items/{mid}/trash", headers=bh).status_code == 403
+
+        # a read-only library is refused before anything moves
+        folder.chmod(0o555)
+        try:
+            r = c.post(f"/api/v1/items/{mid}/trash", headers=h)
+            assert r.status_code == 400 and "read-only" in r.json()["message"]
+            assert a.exists() and b.exists()
+        finally:
+            folder.chmod(0o755)
+
+        # into the trash: both versions, their files and everything Surflex made
+        r = c.post(f"/api/v1/items/{mid}/trash", headers=h)
+        assert r.status_code == 200, r.text
+        entry = r.json()
+        assert entry["count"] == 2 and entry["days_left"] == 30 and entry["thumb"]
+        assert not a.exists() and not b.exists() and not folder.exists()  # the emptied folder goes too
+        assert len(list((media / "Movies" / ".surflex-trash").rglob("*.mkv"))) == 2
+        assert not any((s.cache / "items" / i).exists() for i in ids)
+        assert c.get("/api/v1/browse?kind=movie", headers=h).json() == []
+        assert c.get(f"/api/v1/items/{mid}", headers=h).status_code == 404
+        assert c.get("/api/v1/mylist", headers=h).json() == []
+        assert not c.get("/api/v1/search", params={"q": "lake house"}, headers=h).json()["titles"]
+        assert not c.get("/api/v1/search", params={"q": "busy living"}, headers=h).json()["lines"]
+        mt = c.get("/api/v1/media-token", headers=h).json()["base"]
+        assert c.get(f"{mt}items/{mid}/hls/master.m3u8").status_code == 404
+        assert c.get(f"{mt}{entry['thumb']}").status_code == 200
+        mb = c.get("/api/v1/media-token", headers=bh).json()["base"]
+        assert c.get(f"{mb}{entry['thumb']}").status_code == 404
+        # a rescan doesn't bring it back or call it missing
+        c.post("/api/v1/admin/scan", headers=h)
+        time.sleep(1.5)
+        assert c.get("/api/v1/browse?kind=movie", headers=h).json() == []
+        assert c.get("/api/v1/admin/overview", headers=h).json()["missing"] == 0
+        listing = c.get("/api/v1/admin/trash", headers=h).json()
+        assert listing["entries"][0]["title"] == "Lake House" and listing["entries"][0]["by"] == "Ada"
+
+        # put back: same places, still playable, still in my list
+        r = c.post(f"/api/v1/admin/trash/{entry['id']}/restore", headers=h).json()
+        assert r["restored"] == 2 and not r["renamed"]
+        assert a.exists() and b.exists() and not (media / "Movies" / ".surflex-trash").exists()
+        got = c.get(f"/api/v1/items/{mid}", headers=h).json()
+        assert got["playable"] and len(got["versions"]) == 2
+        assert c.get(f"/api/v1/items/{mid}/play", headers=h).status_code == 200
+        assert c.get("/api/v1/mylist", headers=h).json()[0]["id"] == mid
+        assert c.get("/api/v1/search", params={"q": "lake house"}, headers=h).json()["titles"]
+        assert c.get("/api/v1/admin/trash", headers=h).json()["entries"] == []
+
+        # just one version, then a new file at the same place while the old one is in the trash
+        r = c.post(f"/api/v1/items/{ids[0]}/trash", json={"scope": "item"}, headers=h).json()
+        assert r["count"] == 1
+        gone = next(p for p in (a, b) if not p.exists())
+        gone.parent.mkdir(exist_ok=True)
+        shutil.copyfile(next(p for p in (a, b) if p.exists()), gone)
+        c.post("/api/v1/admin/scan", headers=h)
+        wait_ready(c, h, 1)
+        r2 = c.post(f"/api/v1/admin/trash/{r['id']}/restore", headers=h).json()
+        assert r2["renamed"] and "(restored)" in r2["renamed"][0]
+
+        # delete for good: files, streams and rows are gone
+        e = c.post(f"/api/v1/items/{mid}/trash", headers=h).json()
+        files = list((media / "Movies" / ".surflex-trash").rglob("*.mkv"))
+        assert len(files) == 3
+        r = c.delete(f"/api/v1/admin/trash/{e['id']}", headers=h).json()
+        assert r["freed"] > 0 and not any(f.exists() for f in files)
+        assert not (s.cache / "trash" / e["id"]).exists()
+        assert c.get("/api/v1/admin/trash", headers=h).json()["entries"] == []
+        app_db = c.app.state.db
+        assert app_db.val("SELECT COUNT(*) FROM items WHERE kind='movie'") == 0
+        assert app_db.val("SELECT COUNT(*) FROM fts_lines") == 0
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg")
+def test_trash_empties_itself_after_the_days_run_out(env):
+    s, media = env
+    make_movie(media / "Movies" / "Old.Film.1999.1080p.WEB.mkv", 4)
+    with TestClient(create_app(s)) as c:
+        h = owner(c)
+        c.post("/api/v1/admin/scan", headers=h)
+        wait_ready(c, h, 5)
+        mid = c.get("/api/v1/browse?kind=movie", headers=h).json()[0]["id"]
+        e = c.post(f"/api/v1/items/{mid}/trash", headers=h).json()
+        trash = c.app.state.trash
+        assert trash.purge_due() == 0
+        c.app.state.db.x("UPDATE trash SET purge_at=? WHERE id=?", (time.time() - 1, e["id"]))
+        assert trash.purge_due() == 1
+        assert not list(media.rglob("*.mkv"))
+        assert c.get("/api/v1/admin/trash", headers=h).json()["entries"] == []
+
+
+def test_upload_to_a_chosen_folder(env):
+    s, media = env
+    with TestClient(create_app(s)) as c:
+        h = owner(c)
+        targets = c.get("/api/v1/uploads/targets", headers=h).json()
+        movies = next(t for t in targets if t["label"] == "Movies")
+        assert any(t["uploads"] for t in targets)
+        (media / "Movies" / "Classics").mkdir()
+        sub = next(t for t in c.get("/api/v1/uploads/targets", headers=h).json() if t["label"] == "Movies / Classics")
+        assert c.post("/api/v1/uploads", json={"name": "x.mkv", "size": 10, "library": movies["library"],
+                                               "folder": "../../etc"}, headers=h).status_code == 400
+        data = b"\0" * 4096
+        up = c.post("/api/v1/uploads", json={"name": "Night.Train.1987.mkv", "size": len(data),
+                                             "library": sub["library"], "folder": sub["folder"]}, headers=h).json()
+        assert (media / "Movies" / ".surflex-incoming" / up["id"]).exists()
+        assert c.put(f"/api/v1/uploads/{up['id']}?offset=0", content=data, headers=h).status_code == 200
+        done = c.post(f"/api/v1/uploads/{up['id']}/complete", headers=h).json()
+        assert done["library"] == "Movies" and (media / "Movies" / "Classics" / "Night.Train.1987.mkv").exists()
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg")
+def test_model_switches_and_tmdb_key_from_the_app(env, monkeypatch):
+    from surflex import ml
+    s, media = env
+    make_movie(media / "Movies" / "Blue.Harbour.2018.1080p.WEB.mkv", 4)
+    looked = []
+
+    def fake_check(self, key):
+        if key != "a" * 32:
+            raise ValueError("TMDB didn't accept that key.")
+
+    def fake_lookup(self, title, year):
+        looked.append((title, year, self.key))
+        return None
+
+    monkeypatch.setattr(ml.TMDB, "check", fake_check)
+    monkeypatch.setattr(ml.TMDB, "lookup", fake_lookup)
+    with TestClient(create_app(s)) as c:
+        h = owner(c)
+        c.post("/api/v1/admin/scan", headers=h)
+        wait_ready(c, h, 5)
+        md = c.get("/api/v1/admin/overview", headers=h).json()["models"]
+        assert md["tmdb"]["has_key"] is False and md["clip"]["installed"] is False  # ML is off in tests
+        assert not looked  # no key: nothing looked up
+
+        r = c.patch("/api/v1/admin/models", json={"tmdb_key": "not-a-real-key-123"}, headers=h)
+        assert r.status_code == 400 and "accept" in r.json()["message"]
+        r = c.patch("/api/v1/admin/models", json={"tmdb_key": "a" * 32}, headers=h).json()
+        assert r["tmdb"]["has_key"] and r["tmdb"]["key_hint"] == "…aaaa" and r["tmdb"]["pending"] == 1
+        assert "a" * 32 not in c.get("/api/v1/admin/overview", headers=h).text  # never sent back whole
+
+        before = c.get("/api/v1/admin/jobs", headers=h).json()["counts"]
+        assert c.post("/api/v1/admin/models/tmdb/catch-up", headers=h).json() == {"queued": 1}
+        wait_ready(c, h, 1)
+        assert looked == [("Blue Harbour", 2018, "a" * 32)]
+        after = c.get("/api/v1/admin/jobs", headers=h).json()["counts"]
+        # only that one step ran, not every step after it
+        assert sum(after.values()) - sum(before.values()) == 1
+
+        # switching TMDB off: new lookups stop, the key stays
+        r = c.patch("/api/v1/admin/models", json={"tmdb": False}, headers=h).json()
+        assert r["tmdb"]["on"] is False and r["tmdb"]["has_key"]
+        assert c.post("/api/v1/admin/models/tmdb/catch-up", headers=h).status_code == 400
+        assert c.app.state.pipeline.tmdb.enabled is False
+        # switches outlast a restart
+    with TestClient(create_app(s)) as c:
+        h = {"Authorization": "Bearer " + c.post("/api/v1/auth/login", json={"email": "owner@example.com", "password": PW}).json()["token"]}
+        md = c.get("/api/v1/admin/overview", headers=h).json()["models"]
+        assert md["tmdb"]["on"] is False and md["tmdb"]["has_key"]
+        r = c.patch("/api/v1/admin/models", json={"tmdb_key": ""}, headers=h).json()
+        assert r["tmdb"]["has_key"] is False
+        # members can't change them
+        inv = c.post("/api/v1/admin/invites", json={"role": "member"}, headers=h).json()["link"].split("/")[-1]
+        bh = {"Authorization": "Bearer " + c.post(f"/api/v1/auth/link/{inv}",
+                                                    json={"password": PW, "email": "m@example.com"}).json()["token"]}
+        assert c.patch("/api/v1/admin/models", json={"clip": False}, headers=bh).status_code == 403

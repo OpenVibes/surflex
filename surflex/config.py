@@ -7,6 +7,16 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 
+def _ladder(v: str | None) -> tuple[int, ...]:
+    """SURFLEX_LADDER: the heights of the low-speed versions, "1080,720,480,360,240" by default, "off" for none."""
+    if v is None or v.strip() == "":
+        return (1080, 720, 480, 360, 240)
+    if v.strip().lower() in ("off", "no", "none", "0", "false"):
+        return ()
+    hs = sorted({int(x) for x in v.replace(" ", "").split(",") if x.isdigit() and 144 <= int(x) <= 2160}, reverse=True)
+    return tuple(hs)
+
+
 def _bool(v: str | None, default: bool) -> bool:
     if v is None or v == "":
         return default
@@ -27,9 +37,13 @@ class Settings:
     llm: str = "qwen2.5:7b"               # "" turns the written synopses off
     tmdb_key: str = ""                    # optional: posters and plot from themoviedb.org
     hevc: str = "copy"                    # copy | h264 (re-encode HEVC so every browser can play it)
+    ladder: tuple = (1080, 720, 480, 360, 240)  # low-speed versions to make (heights), () = none
+    encoder: str = "auto"                 # auto | nvenc | cpu: what encodes the low-speed versions
+    gpu_only: bool = False                # heavy work only on the NVIDIA GPU; waits while it is unavailable
     scan_interval: int = 3600             # seconds between automatic library scans, 0 = off
     workers: bool = True                  # run the processing queue in this process
     session_days: int = 30
+    trash_days: int = 30                  # deleted titles stay in the trash this long, then go for good
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -48,9 +62,13 @@ class Settings:
             llm=e("SURFLEX_LLM", "qwen2.5:7b"),
             tmdb_key=e("SURFLEX_TMDB_KEY", ""),
             hevc=(e("SURFLEX_HEVC") or "copy").lower(),
+            ladder=_ladder(e("SURFLEX_LADDER")),
+            encoder=(e("SURFLEX_ENCODER") or "auto").lower(),
+            gpu_only=_bool(e("SURFLEX_GPU_ONLY"), False),
             scan_interval=int(e("SURFLEX_SCAN_INTERVAL", "3600") or 0),
             workers=_bool(e("SURFLEX_WORKERS"), True),
             session_days=int(e("SURFLEX_SESSION_DAYS", "30") or 30),
+            trash_days=max(1, int(e("SURFLEX_TRASH_DAYS", "30") or 30)),
         )
         return replace(s, **over) if over else s
 

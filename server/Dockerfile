@@ -2,6 +2,8 @@ FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
     SURFLEX_DATA=/data SURFLEX_CACHE=/cache SURFLEX_MEDIA_ROOT=/media SURFLEX_UPLOADS=/uploads \
     HF_HOME=/data/models/hf TORCH_HOME=/data/models/torch
+# CUDA builds: faster-whisper (CTranslate2) finds cuBLAS and cuDNN in the pip packages torch brings
+ENV LD_LIBRARY_PATH=/usr/local/lib/python3.13/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.13/site-packages/nvidia/cudnn/lib
 # CPU wheels by default (small). For an NVIDIA GPU build with
 #   --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu128   (see server/docker-compose.gpu.yml)
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu

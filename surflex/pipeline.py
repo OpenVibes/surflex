@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import shutil
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -19,20 +20,26 @@ import numpy as np
 from . import media
 from .config import Settings
 from .db import DB, jdump, jload, now
+from .gpu import NeedGPU, cuda_ok
 from .ml import TMDB, Speech, Vision, Writer
 
 log = logging.getLogger("surflex.pipeline")
 
 STAGES = {
-    "video": ["probe", "package", "frames", "tmdb", "vision", "speech", "summary"],
+    "video": ["probe", "package", "frames", "tmdb", "vision", "speech", "summary", "ladder"],
     "photo": ["photo", "vision"],
 }
+# Three lanes, one worker each: quick ffmpeg work, the models, and the slow low-speed encodes, so a long
+# encode never holds up new files becoming playable.
 LANE = {"probe": "media", "package": "media", "frames": "media", "photo": "media",
-        "tmdb": "ml", "vision": "ml", "speech": "ml", "summary": "ml"}
+        "tmdb": "ml", "vision": "ml", "speech": "ml", "summary": "ml", "ladder": "encode"}
+LANES = ("media", "ml", "encode")
+FILMS = ("movie", "episode")
 CRITICAL = {"probe", "package", "photo"}
 LABELS = {"probe": "Reading the file", "package": "Preparing for streaming", "frames": "Taking preview frames",
           "tmdb": "Looking up details", "vision": "Looking at the pictures", "speech": "Listening for dialogue",
-          "summary": "Writing the synopsis", "photo": "Making thumbnails"}
+          "summary": "Writing the synopsis", "photo": "Making thumbnails",
+          "ladder": "Making low-speed versions"}
 
 
 class Skip(Exception):
@@ -137,7 +144,16 @@ class Pipeline:
 
     def run(self, stage: str, item_id: str, report: Callable[[float], None]) -> str:
         fn = getattr(self, "stage_" + stage)
-        return fn(self.item(item_id), report) or ""
+        try:
+            return fn(self.item(item_id), report) or ""
+        except NeedGPU as e:
+            # The usual reason is Ollama still holding the synopsis model from the previous title: ask it
+            # to let go and try once more before parking the job.
+            if stage == "summary" or "memory" not in str(e) or not self.writer.unload():
+                raise
+            log.info("GPU memory full for %s; asked Ollama to unload %s and trying again", stage, self.s.llm)
+            time.sleep(3)
+            return fn(self.item(item_id), report) or ""
 
     # ------------------------------------------------------------------ video stages
 
@@ -185,7 +201,7 @@ class Pipeline:
         for f in res["frames"]:
             st = frame_stats(d / "cand" / f["file"])
             score = heuristic_score(st)
-            if it["kind"] == "movie" and dur > 600 and (f["t"] < 0.04 * dur or f["t"] > 0.9 * dur):
+            if it["kind"] in FILMS and dur > 600 and (f["t"] < 0.04 * dur or f["t"] > 0.9 * dur):
                 score -= 0.5  # opening logos and end credits
             rows.append((it["id"], f["t"], f["file"], score))
         with self.db.tx():
@@ -208,6 +224,10 @@ class Pipeline:
         info = self._info(it)
         try:
             media.grab_frame(it["path"], best["t"], d / "art" / "still.jpg", info, 1920)
+            # The full-size grab lands on the exact time, which can be a black frame at a cut even when the
+            # keyframe that was scored looked fine. Keep the scored picture then.
+            if best["score"] >= 0 and heuristic_score(frame_stats(d / "art" / "still.jpg")) < 0:
+                raise media.MediaError("the full-size frame came out dark")
         except media.MediaError:
             shutil.copy(d / "frames" / "cand" / best["file"], d / "art" / "still.jpg")
         self._derive(d / "art" / "still.jpg", d / "art" / "still-card.jpg", 640)
@@ -253,7 +273,7 @@ class Pipeline:
 
     def stage_vision(self, it: dict[str, Any], report) -> str:
         if not self.vision.enabled:
-            raise Skip("CLIP isn't installed or ML is off")
+            raise Skip("switched off on the Server page" if self.vision.available else "CLIP isn't installed or ML is off")
         if it["kind"] == "photo":
             p = self.dir(it["id"]) / "photo" / "thumb.webp"
             e = self.vision.images([p])
@@ -282,7 +302,7 @@ class Pipeline:
         mean = usable.mean(0)
         mean /= (np.linalg.norm(mean) or 1)
         tags = self.vision.scene_tags(usable)
-        guess = self.vision.genre_guess(usable) if it["kind"] == "movie" else []
+        guess = self.vision.genre_guess(usable) if it["kind"] in FILMS else []
         self.set_stage(it["id"], "vision", {"genre_guess": guess})
         self.update(it["id"], emb=to_blob(mean), tags=jdump(tags))
         self._pick_art(it["id"])
@@ -316,7 +336,7 @@ class Pipeline:
         try:
             media.extract_audio(it["path"], track["n"], wav)
             report(0.02)
-            english_wanted = it["kind"] == "movie"
+            english_wanted = it["kind"] in FILMS
             lang, cues = self.speech.transcribe(wav, it["duration"] or 0, english_wanted, report)
         finally:
             wav.unlink(missing_ok=True)
@@ -346,8 +366,10 @@ class Pipeline:
         have_genres = bool(jload(it["genres"], []))
         if it["overview_src"] in ("tmdb", "user") and have_genres:
             raise Skip("already described")
+        if self.writer.enabled and self.s.gpu_only and not cuda_ok():
+            raise NeedGPU("no GPU for the synopsis model")
         if not self.writer.enabled:
-            if guess and not have_genres and it["kind"] == "movie":
+            if guess and not have_genres and it["kind"] in FILMS:
                 self.update(it["id"], genres=jdump(guess))
                 self.on_index(it["id"])
                 return "genres from the pictures"
@@ -356,10 +378,12 @@ class Pipeline:
         cues = jload(tr["cues"], []) if tr else []
         lines = sample_lines(cues, 140)
         try:
-            out = self.writer.describe(title=it["title"], year=it["year"], kind=it["kind"], duration=it["duration"],
+            title = f"{it['series']}, season {it['season']} episode {it['episode']}: {it['title']}" \
+                if it["kind"] == "episode" else it["title"]
+            out = self.writer.describe(title=title, year=it["year"], kind=it["kind"], duration=it["duration"],
                                        tags=jload(it["tags"], []), lines=lines, genres_hint=guess)
         except Exception as e:  # Ollama down or the model missing: fall back to the picture guess
-            if guess and not have_genres and it["kind"] == "movie":
+            if guess and not have_genres and it["kind"] in FILMS:
                 self.update(it["id"], genres=jdump(guess))
                 self.on_index(it["id"])
             raise Skip(f"LLM unavailable ({type(e).__name__})")
@@ -368,11 +392,30 @@ class Pipeline:
             fields.update(overview=out["overview"], overview_src="ai")
         if not have_genres:
             g = out["genres"] or guess
-            if it["kind"] == "movie" and g:
+            if it["kind"] in FILMS and g:
                 fields["genres"] = jdump(g)
         self.update(it["id"], **fields)
         self.on_index(it["id"])
         return f"{', '.join(out['genres']) or 'no genres'}; mood {out['mood'] or '-'}"
+
+    def stage_ladder(self, it: dict[str, Any], report) -> str:
+        if not self.s.ladder:
+            raise Skip("low-speed versions are turned off (SURFLEX_LADDER)")
+        hls = self.dir(it["id"]) / "hls"
+        if not (hls / "master.m3u8").exists():
+            raise Skip("not packaged yet")
+        res = media.ladder(it["path"], hls, self._info(it), self.s.ladder, report, self.s.encoder, self.s.gpu_only)
+        if not res["rungs"]:
+            raise Skip("the file is already small enough")
+        self.set_stage(it["id"], "ladder", res)
+        on = " on the GPU" if res.get("encoder") == "nvenc" else ""
+        return ", ".join(f"{r['name']} {media.human(r['bytes'])}" for r in res["rungs"]) + on
+
+    def measure(self, item_id: str) -> int:
+        """Store how much disk this item's streams, stills and subtitles take."""
+        total = media.tree_size(self.dir(item_id))
+        self.db.x("UPDATE items SET disk=? WHERE id=?", (total, item_id))
+        return total
 
     # ------------------------------------------------------------------ photos
 

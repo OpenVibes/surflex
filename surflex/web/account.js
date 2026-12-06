@@ -154,7 +154,7 @@ function playback(body) {
   const p = state.me.prefs || {};
   const local = (() => { try { return JSON.parse(localStorage.getItem("surflex.player") || "{}"); } catch { return {}; } })();
   body.innerHTML = `<div class="panel narrow"><h3>Playback</h3><p>Saved to your account, except where noted.</p>
-    <label class="field" style="display:flex;gap:10px;align-items:center;flex-direction:row"><input type="checkbox" id="prev" ${p.previews === false ? "" : "checked"} style="width:18px;height:18px;accent-color:var(--surf)"> <span>Play silent previews on the home page</span></label>
+    <label class="field" style="display:flex;gap:10px;align-items:center;flex-direction:row"><input type="checkbox" id="prev" ${p.previews === false ? "" : "checked"} style="width:18px;height:18px;accent-color:var(--red)"> <span>Play silent previews on the home page</span></label>
     <p class="muted" style="font-size:13.5px">On this device: audio language <b>${esc(local.audio || "the file's default")}</b>, subtitles <b>${esc(local.subs || "off")}</b>. Change them in the player and they're remembered.</p>
     <button class="btn ghost sm" id="reset">Forget this device's player settings</button></div>
     <div class="panel narrow"><h3>Keyboard</h3><p>In the player:</p>

@@ -1,12 +1,12 @@
 // Server management for admins: health and stats, libraries, the processing queue, people and
-// invites, the activity log, and uploads.
-import { api } from "./api.js";
+// invites, the activity log, uploads and the trash.
+import { api, m } from "./api.js";
 import { $, $$, ago, bytes, confirmDlg, copy, date, dialog, esc, icon, toast } from "./ui.js";
 import { countUp, scramble } from "./fx.js";
 import { state, route } from "./app.js";
 
 const TABS = [["overview", "server", "Overview"], ["libraries", "film", "Libraries"], ["processing", "refresh", "Processing"],
-  ["people", "user", "People"], ["activity", "list", "Activity"], ["upload", "upload", "Upload"]];
+  ["people", "user", "People"], ["activity", "list", "Activity"], ["upload", "upload", "Upload"], ["trash", "trash", "Trash"]];
 let timer = null;
 addEventListener("hashchange", () => { clearTimeout(timer); timer = null; });
 
@@ -18,24 +18,41 @@ export async function serverView(main, tab) {
   scramble($("#pt", main), "Server");
   $("#scan", main).onclick = async () => { await api("/admin/scan", { method: "POST" }); toast("Scanning. New files will appear in Processing."); };
   const body = $("#body", main);
-  ({ overview, libraries, processing, people, activity, upload }[tab] || overview)(body);
+  ({ overview, libraries, processing, people, activity, upload, trash }[tab] || overview)(body);
 }
 
 const live = (fn, ms) => { clearTimeout(timer); timer = setTimeout(() => { if (route().parts[0] === "server") fn(); }, ms); };
 
 // ---------------------------------------------------------------------- overview
 
+function storagePanel(o) {
+  const st = o.storage;
+  if (!st) return "";
+  const parts = [
+    ["Original files", st.originals, "#6b6b73"],
+    ["Streaming copies", st.streams, "var(--red-deep)"],
+    ["Low-speed versions", st.ladder, "var(--red)"],
+    ["Previews, artwork and subtitles", st.pictures + st.subtitles, "#ff8a7e"],
+    ["AI models and database", st.models + st.database + st.working, "#3a3a40"],
+  ];
+  const total = st.total || 1;
+  return `<div class="space-total"><b>${bytes(st.total)}</b><span class="muted">used in all · Surflex's own files ${bytes(st.surflex)}</span></div>
+    <div class="stack">${parts.map(([l, n, c]) => n ? `<i style="width:${(n / total * 100).toFixed(2)}%;background:${c}" title="${esc(l)}: ${bytes(n)}"></i>` : "").join("")}</div>
+    <div class="space-rows">${parts.map(([l, n, c]) => `<div><span><i class="sw" style="background:${c}"></i>${esc(l)}</span><span class="muted">${bytes(n)}</span></div>`).join("")}</div>
+    <small class="muted">Measured ${ago(st.measured)}; it updates every few minutes.</small>`;
+}
+
 async function overview(body) {
   const o = await api("/admin/overview");
   const diskUsed = o.disk.total - o.disk.free;
   const mem = o.memory?.total ? 1 - o.memory.available / o.memory.total : null;
   const first = !body.querySelector(".stats");
-  const mlRow = (ok, label, detail) => `<tr><td>${ok ? '<span class="chip surf">On</span>' : '<span class="chip">Off</span>'}</td><td><b>${label}</b></td><td class="muted">${detail}</td></tr>`;
   body.innerHTML = `
     <div class="stats">
-      <div class="stat" style="--c:var(--surf)"><b data-n="${o.counts.movies}">${o.counts.movies}</b><small>movies${o.counts.movie_files > o.counts.movies ? ` (${o.counts.movie_files} files)` : ""}</small></div>
-      <div class="stat" style="--c:var(--violet)"><b data-n="${o.counts.videos}">${o.counts.videos}</b><small>home videos</small></div>
-      <div class="stat" style="--c:var(--coral)"><b data-n="${o.counts.photos}">${o.counts.photos}</b><small>photos</small></div>
+      <div class="stat" style="--c:var(--red)"><b data-n="${o.counts.movies}">${o.counts.movies}</b><small>movies${o.counts.movie_files > o.counts.movies ? ` (${o.counts.movie_files} files)` : ""}</small></div>
+      <div class="stat" style="--c:var(--red)"><b data-n="${o.counts.shows || 0}">${o.counts.shows || 0}</b><small>shows · ${o.counts.episodes || 0} episodes</small></div>
+      <div class="stat" style="--c:var(--red-deep)"><b data-n="${o.counts.videos}">${o.counts.videos}</b><small>home videos</small></div>
+      <div class="stat" style="--c:var(--muted)"><b data-n="${o.counts.photos}">${o.counts.photos}</b><small>photos</small></div>
       <div class="stat" style="--c:var(--gold)"><b data-n="${o.hours}" data-f="1">${o.hours}</b><small>hours to watch</small></div>
       <div class="stat"><b data-n="${o.users}">${o.users}</b><small>people · ${o.sessions} active today</small></div>
     </div>
@@ -43,35 +60,107 @@ async function overview(body) {
       ${o.watching.map((w) => `<tr><td><b>${esc(w.name || w.email)}</b></td><td><a href="#/title/${esc(w.item_id)}">${esc(w.title)}</a></td><td class="muted">${Math.round((w.position / (w.duration || 1)) * 100)}%</td></tr>`).join("")}
       </tbody></table></div></div>` : ""}
     <div class="two">
-      <div class="panel"><h3>Storage</h3><p>Your media stays where it is. Surflex keeps streams, stills and subtitles in its cache.</p>
-        <div style="display:grid;gap:14px">
-          <div><div style="display:flex;justify-content:space-between"><span>Disk</span><span class="muted">${bytes(diskUsed)} of ${bytes(o.disk.total)} · ${bytes(o.disk.free)} free</span></div><div class="meter"><i style="width:${(diskUsed / o.disk.total * 100).toFixed(1)}%"></i></div></div>
-          <div style="display:flex;justify-content:space-between"><span>Media in libraries</span><span class="muted">${bytes(o.media_bytes)}</span></div>
-          <div style="display:flex;justify-content:space-between"><span>Surflex cache</span><span class="muted">${bytes(o.cache_bytes)}</span></div>
+      <div class="panel"><h3>Storage</h3><p>Your original files stay where they are. Surflex adds a streaming copy of each, smaller versions for slow connections, and previews.</p>
+        ${storagePanel(o)}
+        <div style="display:grid;gap:14px;margin-top:16px">
+          <div><div style="display:flex;justify-content:space-between"><span>Whole disk</span><span class="muted">${bytes(diskUsed)} of ${bytes(o.disk.total)} · ${bytes(o.disk.free)} free</span></div><div class="meter"><i style="width:${(diskUsed / o.disk.total * 100).toFixed(1)}%"></i></div></div>
           ${o.missing ? `<div style="display:flex;justify-content:space-between;align-items:center"><span>${o.missing} files have gone from disk</span><button class="btn sm ghost" id="clean">Forget them</button></div>` : ""}
+          ${o.trash?.count ? `<div style="display:flex;justify-content:space-between;align-items:center"><span>${o.trash.count} in the trash · ${bytes(o.trash.bytes)}</span><a class="btn sm ghost" href="#/server/trash">Open the trash</a></div>` : ""}
         </div></div>
       <div class="panel"><h3>Machine</h3><p>Load and memory of the computer running Surflex.</p>
         <div style="display:grid;gap:14px">
           <div><div style="display:flex;justify-content:space-between"><span>CPU load</span><span class="muted">${o.load[0]} on ${o.cpus} threads</span></div><div class="meter"><i style="width:${Math.min(100, o.load[0] / o.cpus * 100).toFixed(1)}%"></i></div></div>
           ${mem != null ? `<div><div style="display:flex;justify-content:space-between"><span>Memory</span><span class="muted">${bytes(o.memory.total - o.memory.available)} of ${bytes(o.memory.total)}</span></div><div class="meter"><i style="width:${(mem * 100).toFixed(1)}%"></i></div></div>` : ""}
-          ${o.gpu ? `<div><div style="display:flex;justify-content:space-between"><span>${esc(o.gpu.name)}</span><span class="muted">${o.gpu.util}% · ${o.gpu.used_mb} / ${o.gpu.total_mb} MB</span></div><div class="meter"><i style="width:${(o.gpu.used_mb / o.gpu.total_mb * 100).toFixed(1)}%"></i></div></div>` : `<div class="muted" style="font-size:13.5px">No GPU visible to Surflex, so the models run on the CPU.</div>`}
+          ${o.gpu ? `<div><div style="display:flex;justify-content:space-between"><span>${esc(o.gpu.name)}</span><span class="muted">${o.gpu.util}% · ${o.gpu.used_mb} / ${o.gpu.total_mb} MB</span></div><div class="meter"><i style="width:${(o.gpu.used_mb / o.gpu.total_mb * 100).toFixed(1)}%"></i></div></div>` : `<div class="muted" style="font-size:13.5px">${o.ml.gpu_only ? "No GPU visible to Surflex. GPU-only mode is on, so the models and low-speed versions wait until it's back." : "No GPU visible to Surflex, so the models run on the CPU."}</div>`}
+          ${o.ml.gpu_only ? `<div class="muted" style="font-size:13.5px">GPU-only mode: pictures, speech, synopses and low-speed versions run on the GPU or wait for it; they never fall back to the CPU.</div>` : ""}
         </div></div>
     </div>
-    <div class="panel"><h3>What Surflex understands</h3><p>The models that read your files. Everything runs on this server.</p>
-      <div class="wrap-t"><table class="t"><tbody>
-        ${mlRow(o.ml.clip, "Pictures (CLIP)", o.ml.clip ? `Scene tags, visual search, best stills and recommendations${o.ml.clip_device ? ` · on ${o.ml.clip_device.toUpperCase()}` : ""}` : "Not installed or SURFLEX_ML is off")}
-        ${mlRow(o.ml.whisper, "Speech (Whisper)", o.ml.whisper ? "Subtitles for files without them, and dialogue search" : "Not installed or SURFLEX_ML is off")}
-        ${mlRow(o.ml.llm_ok, "Writing (local LLM)", o.ml.llm ? (o.ml.llm_ok ? `Synopses, genres and keywords with ${esc(o.ml.llm)} on Ollama` : `${esc(o.ml.llm)} isn't available on Ollama right now`) : "SURFLEX_LLM isn't set")}
-        ${mlRow(o.ml.tmdb, "Movie database (TMDB)", o.ml.tmdb ? "Posters, plots and cast for movies" : "Optional: set SURFLEX_TMDB_KEY for official posters and plots")}
-      </tbody></table></div></div>
-    <div class="panel"><h3>Processing</h3><p>${o.jobs.running} running · ${o.jobs.queued} waiting · ${o.jobs.failed} failed${o.issues ? ` · ${o.issues} files couldn't be prepared` : ""}</p><a class="btn ghost sm" href="#/server/processing">Open the queue</a></div>
+    <div class="panel" id="models"><h3>What Surflex understands</h3><p>The models that read your files. Everything runs on this server except TMDB, which looks titles up online. Switching one off only affects new files; what it already found stays.</p>
+      ${modelRows(o)}</div>
+    <div class="panel"><h3>Processing</h3><p>${o.jobs.running} running · ${o.jobs.queued} queued${o.jobs.waiting ? ` · ${o.jobs.waiting} waiting for the GPU` : ""} · ${o.jobs.failed} failed${o.issues ? ` · ${o.issues} files couldn't be prepared` : ""}</p><a class="btn ghost sm" href="#/server/processing">Open the queue</a></div>
     <p class="muted" style="font-size:13px">Surflex ${esc(o.version)}</p>`;
   if (first) $$("[data-n]", body).forEach((n) => countUp(n, +n.dataset.n, n.dataset.f ? (v) => v.toFixed(1) : undefined));
+  wireModels(body, () => overview(body));
   $("#clean", body)?.addEventListener("click", async () => {
     if (!await confirmDlg("Forget missing files?", "Their watch history and cached streams are removed. The files themselves are already gone.", "Forget")) return;
     const r = await api("/admin/cleanup", { method: "POST" }); toast(`${r.forgotten} forgotten`); overview(body);
   });
   live(() => overview(body), 10000);
+}
+
+// ---------------------------------------------------------------------- models
+
+function modelRows(o) {
+  const md = o.models, ml = o.ml;
+  const notInstalled = "Not installed on this server, or SURFLEX_ML is off";
+  const rows = [
+    ["clip", "Pictures", "CLIP", `Scene tags, search by what's on screen, the best still for each title, and recommendations${ml.clip_device ? ` · on the ${ml.clip_device === "cuda" ? "GPU" : ml.clip_device.toUpperCase()}` : ""}`, md.clip.installed ? "" : notInstalled],
+    ["whisper", "Speech", "Whisper", "Writes subtitles for files that have none, and makes the dialogue searchable", md.whisper.installed ? "" : notInstalled],
+    ["llm", "Writing", "local LLM", ml.llm_ok || !md.llm.on ? `Synopses, genres and keywords with ${esc(md.llm.model)} on Ollama` : `${esc(md.llm.model)} isn't answering on Ollama right now`, md.llm.installed ? "" : "SURFLEX_LLM isn't set on the server"],
+    ["tmdb", "Movie database", "TMDB", md.tmdb.has_key ? `Official posters, plots, cast and genres for movies · key ${esc(md.tmdb.key_hint)}${md.tmdb.key_from === "env" ? " (from the server's .env)" : ""}`
+      : `Official posters, plots and cast for movies. Needs a free key from themoviedb.org`, ""],
+  ];
+  return `<div class="models">${rows.map(([k, name, tech, detail, off]) => {
+    const m = md[k];
+    const on = m.on && !off && (k !== "tmdb" || m.has_key);
+    const extra = [];
+    if (k === "tmdb") extra.push(`<button class="btn sm ghost" data-key>${icon("key")} ${m.has_key ? "Change key" : "Add key"}</button>`);
+    if (on && m.pending && (k !== "llm" || ml.llm_ok)) extra.push(`<button class="btn sm ghost" data-catch="${k}" title="Run it on the titles that were added while it was off">${icon("refresh")} Run on ${m.pending} existing</button>`);
+    return `<div class="model ${on ? "" : "off"}">
+      <button class="switch" role="switch" aria-checked="${on}" aria-label="${esc(name)}" data-model="${k}" ${k === "tmdb" && !m.has_key ? "data-need-key" : ""} ${off ? "disabled" : ""}><i></i></button>
+      <div class="m-text"><b>${esc(name)} <small>${esc(tech)}</small></b><span>${off ? esc(off) : detail}</span></div>
+      <div class="m-acts">${extra.join("")}</div></div>`;
+  }).join("")}</div>`;
+}
+
+function wireModels(body, again) {
+  const box = $("#models", body);
+  if (!box) return;
+  box.onclick = async (e) => {
+    const sw = e.target.closest("[data-model]");
+    const key = e.target.closest("[data-key]");
+    const catchUp = e.target.closest("[data-catch]");
+    try {
+      if (sw) {
+        const k = sw.dataset.model, want = sw.getAttribute("aria-checked") !== "true";
+        if (want && sw.hasAttribute("data-need-key")) return tmdbKey(again);
+        sw.setAttribute("aria-checked", String(want));
+        sw.closest(".model").classList.toggle("off", !want);
+        const r = await api("/admin/models", { method: "PATCH", body: { [k]: want } });
+        const p = r[k]?.pending;
+        toast(want ? (p ? `On. ${p} existing titles haven't had it yet; use “Run on ${p} existing” to catch up.` : "On") : "Off. New files skip it.");
+        again();
+      } else if (key) {
+        tmdbKey(again);
+      } else if (catchUp) {
+        catchUp.disabled = true;
+        const r = await api(`/admin/models/${catchUp.dataset.catch}/catch-up`, { method: "POST" });
+        toast(`${r.queued} queued. Follow them in Processing.`);
+        again();
+      }
+    } catch (x) { toast(x.message, "bad"); again(); }
+  };
+}
+
+async function tmdbKey(again) {
+  const v = await dialog({
+    title: "TMDB key",
+    body: `<p>With a key, Surflex fetches each movie's official poster, plot, cast and genres from The Movie Database. Only the title and year are sent.</p>
+      <ol class="muted" style="margin:0 0 14px;padding-left:20px;line-height:1.6"><li>Make a free account at <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener">themoviedb.org</a>.</li>
+      <li>Open <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Settings → API</a> and ask for a key (personal use).</li>
+      <li>Paste the <b>API Key</b> or the longer <b>API Read Access Token</b> here.</li></ol>
+      <label class="field"><span>Key or token</span><input type="password" id="tk" autocomplete="off" spellcheck="false" placeholder="Paste it here"></label>
+      <small class="muted">Surflex checks it with TMDB before saving. It's stored on the server and never shown again in full.</small>`,
+    actions: [{ label: "Remove key", kind: "ghost", result: "" }, { label: "Cancel", result: null },
+      { label: "Check and save", value: (box) => $("#tk", box).value.trim() || false }],
+  });
+  if (v === null) return;
+  try {
+    const r = await api("/admin/models", { method: "PATCH", body: { tmdb_key: v } });
+    if (v) toast(r.tmdb.pending ? `Key works. ${r.tmdb.pending} movies can get posters now: use “Run on ${r.tmdb.pending} existing”.` : "Key works and is saved");
+    else toast(r.tmdb.has_key ? "Removed. The key in the server's .env is still used." : "Key removed");
+  } catch (x) { toast(x.message, "bad"); }
+  again();
 }
 
 // ---------------------------------------------------------------------- libraries
@@ -80,9 +169,9 @@ async function libraries(body) {
   const [libs, users] = await Promise.all([api("/admin/libraries"), api("/admin/users")]);
   const who = (a) => a === "everyone" ? "Everyone" : a === "admins" ? "Admins only" : `${a.length} ${a.length === 1 ? "person" : "people"}`;
   const kinds = { auto: "Movies and videos (auto)", movies: "Movies", videos: "Home videos", photos: "Photos" };
-  body.innerHTML = `<div class="panel"><h3>Libraries</h3><p>Folders Surflex watches. It never changes or deletes your files; it reads them and keeps what it learns in its own database.</p>
+  body.innerHTML = `<div class="panel"><h3>Libraries</h3><p>Folders Surflex watches. It reads your files and keeps what it learns in its own database. It only moves or deletes a file when an admin deletes that title (it goes to the Trash first), and only adds files you upload.</p>
     <div class="wrap-t"><table class="t"><thead><tr><th>Name</th><th>Folder</th><th>Kind</th><th>Who can see it</th><th>Items</th><th>Last scan</th><th></th></tr></thead><tbody>
-    ${libs.map((l) => `<tr><td><b>${esc(l.name)}</b></td><td class="muted" style="word-break:break-all">${esc(l.path)}</td><td>${esc(kinds[l.kind] || l.kind)}</td><td>${esc(who(l.access))}</td>
+    ${libs.map((l) => `<tr><td><b>${esc(l.name)}</b>${l.writable ? "" : `<br><small class="muted">Read-only: no deleting or uploading</small>`}</td><td class="muted" style="word-break:break-all">${esc(l.path)}</td><td>${esc(kinds[l.kind] || l.kind)}</td><td>${esc(who(l.access))}</td>
       <td>${l.items}<br><small class="muted">${bytes(l.bytes || 0)}</small></td><td class="muted">${l.scanning ? "Scanning…" : esc(ago(l.last_scan))}<br><small>${esc(l.scan_note || "")}</small></td>
       <td class="acts"><button class="btn sm ghost" data-scan="${esc(l.id)}">Scan</button><button class="btn sm ghost" data-edit="${esc(l.id)}">Edit</button>${l.uploads ? "" : `<button class="btn sm danger" data-del="${esc(l.id)}">Remove</button>`}</td></tr>`).join("")}
     </tbody></table></div><button class="btn surf" id="add" style="margin-top:16px">${icon("plus")} Add a library</button></div>`;
@@ -107,7 +196,7 @@ function accessPicker(current, users) {
   return `<label class="field"><span>Who can see it</span><select id="acc"><option value="everyone" ${mode === "everyone" ? "selected" : ""}>Everyone</option>
     <option value="admins" ${mode === "admins" ? "selected" : ""}>Admins only</option><option value="some" ${mode === "some" ? "selected" : ""}>Only these people…</option></select></label>
     <div id="acc-people" class="${mode === "some" ? "" : "hidden"}" style="display:grid;gap:6px;margin:-4px 0 14px">${users.filter((u) => !u.admin).map((u) =>
-      `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="${esc(u.id)}" ${list.includes(u.id) ? "checked" : ""} style="accent-color:var(--surf)"> ${esc(u.name)} <span class="muted">${esc(u.email)}</span></label>`).join("") || '<span class="muted">No members yet. Admins see every library.</span>'}</div>`;
+      `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" value="${esc(u.id)}" ${list.includes(u.id) ? "checked" : ""} style="accent-color:var(--red)"> ${esc(u.name)} <span class="muted">${esc(u.email)}</span></label>`).join("") || '<span class="muted">No members yet. Admins see every library.</span>'}</div>`;
 }
 const readAccess = (box) => { const v = $("#acc", box).value; return v === "some" ? $$("#acc-people input:checked", box).map((i) => i.value) : v; };
 const wireAccess = (box) => { $("#acc", box).onchange = (e) => $("#acc-people", box).classList.toggle("hidden", e.target.value !== "some"); };
@@ -168,9 +257,10 @@ async function processing(body) {
   const c = r.counts;
   body.innerHTML = `<div class="stats">
       <div class="stat" style="--c:var(--gold)"><b>${c.running}</b><small>running</small></div>
-      <div class="stat" style="--c:var(--violet)"><b>${c.queued}</b><small>waiting</small></div>
+      <div class="stat" style="--c:var(--red-deep)"><b>${c.queued}</b><small>queued</small></div>
+      ${c.waiting ? `<div class="stat" style="--c:var(--muted)"><b>${c.waiting}</b><small>waiting for the GPU</small></div>` : ""}
       <div class="stat" style="--c:var(--danger)"><b>${c.failed}</b><small>failed</small></div>
-      <div class="stat" style="--c:var(--surf)"><b>${c.done + c.skipped}</b><small>finished</small></div></div>
+      <div class="stat" style="--c:var(--red)"><b>${c.done + c.skipped}</b><small>finished</small></div></div>
     <div class="panel"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><h3 style="margin:0">Queue</h3><span class="spacer" style="flex:1"></span>
       ${c.failed ? `<button class="btn sm ghost" id="retry">${icon("refresh")} Retry failed</button>` : ""}
       <button class="btn sm ghost" id="pause">${icon(r.paused ? "play" : "pausecircle")} ${r.paused ? "Resume" : "Pause"} processing</button></div>
@@ -260,12 +350,26 @@ async function activity(body) {
 
 // ---------------------------------------------------------------------- upload
 
-function upload(body) {
-  body.innerHTML = `<div class="panel"><h3>Upload</h3><p>Add videos and photos from this device. They go to the server's Uploads library (admins only until you change who can see it), then get processed like everything else. Big files upload in pieces and can resume.</p>
+const DEST_KEY = "surflex.upload-dest";
+
+async function upload(body) {
+  const targets = await api("/uploads/targets").catch(() => []);
+  const keyOf = (t) => `${t.library || ""}|${t.folder}`;
+  const saved = localStorage.getItem(DEST_KEY);
+  const pick = targets.find((t) => keyOf(t) === saved) || targets.find((t) => /^movies$/i.test(t.folder))
+    || targets.find((t) => !t.uploads) || targets[0];
+  const who = { everyone: "everyone can see it", admins: "admins only", some: "chosen people" };
+  body.innerHTML = `<div class="panel"><h3>Upload</h3><p>Send movies, episodes, videos and photos from this device to the server. Big files go in pieces, and a dropped connection picks up where it stopped. Surflex then prepares them for streaming like everything else.</p>
+    <div class="up-dest"><label class="field"><span>Save to</span><select id="dest">${targets.map((t) => `<option value="${esc(keyOf(t))}" ${t === pick ? "selected" : ""}>${esc(t.label)}${t.uploads ? " (dated folders)" : ""}</option>`).join("")}</select></label>
+      <small class="muted" id="dest-note"></small></div>
     <label class="dropzone" id="dz">${icon("upload")}<div><b>Drop files here</b> or click to choose</div><small class="muted">MKV, MP4, MOV, AVI, WebM, JPEG, PNG, HEIC…</small>
     <input type="file" id="fi" multiple accept="video/*,image/*,.mkv,.heic" class="sr"></label>
     <div id="ups" style="margin-top:14px"></div></div>`;
-  const dz = $("#dz", body), fi = $("#fi", body), ups = $("#ups", body);
+  const dz = $("#dz", body), fi = $("#fi", body), ups = $("#ups", body), dest = $("#dest", body);
+  const current = () => targets.find((t) => keyOf(t) === dest.value) || {};
+  const note = () => { const t = current(); $("#dest-note", body).textContent = t.access ? `In this library ${who[t.access] || t.access}.` : targets.length ? "" : "No library the server can write to."; };
+  dest.onchange = () => { localStorage.setItem(DEST_KEY, dest.value); note(); };
+  note();
   dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("over"); });
   dz.addEventListener("dragleave", () => dz.classList.remove("over"));
   dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("over"); queue([...e.dataTransfer.files]); });
@@ -277,13 +381,16 @@ function upload(body) {
       row.className = "up-row";
       row.innerHTML = `<span><b>${esc(f.name)}</b> <small class="muted">${bytes(f.size)}</small></span><div class="meter" style="margin:0"><i style="width:0"></i></div><span class="muted st">Waiting</span>`;
       ups.append(row);
-      chain = chain.then(() => send(f, row));
+      const t = current();
+      $(".st", row).textContent = "Waiting";
+      row.title = `To ${t.label || "Uploads"}`;
+      chain = chain.then(() => send(f, row, t));
     }
   }
-  async function send(f, row) {
+  async function send(f, row, t) {
     const bar = $("i", row), st = $(".st", row);
     try {
-      const u = await api("/uploads", { method: "POST", body: { name: f.name, size: f.size } });
+      const u = await api("/uploads", { method: "POST", body: { name: f.name, size: f.size, library: t.library || null, folder: t.folder || "" } });
       let off = 0;
       while (off < f.size) {
         const end = Math.min(f.size, off + u.chunk);
@@ -299,8 +406,47 @@ function upload(body) {
         bar.style.width = `${(off / f.size * 100).toFixed(1)}%`;
         st.textContent = `${Math.round(off / f.size * 100)}%`;
       }
-      await api(`/uploads/${u.id}/complete`, { method: "POST" });
-      st.innerHTML = `<span class="state done">Done</span>`;
+      const done = await api(`/uploads/${u.id}/complete`, { method: "POST" });
+      st.innerHTML = done.item ? `<a class="state done" href="#/title/${esc(done.item)}">Done</a>` : `<span class="state done">Done</span>`;
     } catch (x) { st.innerHTML = `<span class="state failed">Failed</span>`; toast(`${f.name}: ${x.message}`, "bad"); }
   }
+}
+
+// ---------------------------------------------------------------------- trash
+
+async function trash(body) {
+  const t = await api("/admin/trash");
+  const kinds = { movie: "Movie", episode: "Episode", video: "Home video", photo: "Photo", show: "Show" };
+  const left = (e) => e.days_left <= 1 ? "Deleted for good within a day" : `${e.days_left} days left`;
+  body.innerHTML = `<div class="panel"><div style="display:flex;gap:12px;align-items:start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3>Trash</h3>
+      <p style="margin:0 0 16px;color:var(--muted)">Deleted titles wait here for ${t.days} days with their files, streaming copies and watch history, then the server deletes them for good.${t.count ? ` ${t.count} in the trash, ${bytes(t.bytes)}.` : ""}</p></div>
+      ${t.entries.length ? `<button class="btn sm danger" id="empty">${icon("trash")} Empty the trash</button>` : ""}</div>
+    ${t.entries.length ? t.entries.map((e) => `<div class="trash-row">
+      <div class="tthumb">${e.thumb ? `<img src="${esc(m(e.thumb))}" alt="" loading="lazy">` : icon(e.kind === "photo" ? "image" : "film")}</div>
+      <div><b>${esc(e.title)}</b><small>${[kinds[e.kind] || e.kind, e.subtitle, e.count > 1 && e.kind !== "show" ? `${e.count} versions` : null, bytes(e.bytes)].filter(Boolean).map(esc).join(" · ")}</small>
+        <small>Deleted ${esc(ago(e.deleted))}${e.by ? ` by ${esc(e.by)}` : ""} · <span class="left ${e.days_left <= 3 ? "soon" : ""}">${esc(left(e))}</span></small></div>
+      <div class="acts"><button class="btn sm ghost" data-restore="${esc(e.id)}">${icon("refresh")} Restore</button><button class="btn sm danger" data-purge="${esc(e.id)}">Delete for good</button></div>
+    </div>`).join("") : `<div class="empty" style="padding:40px 20px">${icon("trash")}<h3>The trash is empty</h3><p>Delete a title from its page and it waits here for ${t.days} days.</p></div>`}</div>`;
+  body.onclick = async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    const e = t.entries.find((x) => x.id === (b.dataset.restore || b.dataset.purge));
+    try {
+      if (b.dataset.restore) {
+        b.disabled = true;
+        const r = await api(`/admin/trash/${e.id}/restore`, { method: "POST" });
+        toast(r.renamed?.length ? `Put back. A file with the same name was there, so it's now “${r.renamed[0]}”.` : `“${e.title}” is back`);
+        if (r.failed?.length) toast(`Some couldn't come back: ${r.failed.join("; ")}`, "bad");
+      } else if (b.dataset.purge) {
+        if (!await confirmDlg(`Delete “${e.title}” for good?`, `Its ${e.count > 1 ? `${e.count} files` : "file"}, streaming copies, previews and watch history are deleted now (${bytes(e.bytes)}). This can't be undone.`, "Delete for good", true)) return;
+        const r = await api(`/admin/trash/${e.id}`, { method: "DELETE" });
+        toast(`Deleted for good · ${bytes(r.freed)} freed`);
+      } else if (b.id === "empty") {
+        if (!await confirmDlg("Empty the trash?", `All ${t.entries.length} titles in the trash (${bytes(t.bytes)}) are deleted for good now. This can't be undone.`, "Empty the trash", true)) return;
+        const r = await api("/admin/trash", { method: "DELETE" });
+        toast(`Trash emptied · ${bytes(r.freed)} freed`);
+      } else return;
+    } catch (x) { toast(x.message, "bad"); }
+    trash(body);
+  };
 }

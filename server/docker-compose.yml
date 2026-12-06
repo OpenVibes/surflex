@@ -19,6 +19,7 @@ services:
       - data:/data                                           # database, secret key, downloaded models
       - ${SURFLEX_CACHE_DIR:-./cache}:/cache                 # streams, stills, subtitles (rebuildable)
       - ${SURFLEX_UPLOADS_DIR:-./uploads}:/uploads           # files uploaded from the web app
-      - ${SURFLEX_MEDIA:-./media}:/media/library:ro          # your media, read-only
+      # your media; writable so Delete can move files to the trash (SURFLEX_MEDIA_MODE=ro turns that off)
+      - ${SURFLEX_MEDIA:-./media}:/media/library:${SURFLEX_MEDIA_MODE:-rw}
 volumes:
   data:
