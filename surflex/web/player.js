@@ -98,6 +98,11 @@ class Player {
     // now also plays HLS natively, but then there's no quality choice and no audio tracks). The browser's own
     // HLS is the fallback: iPhones, and files hls.js can't decode here (HEVC with no H.264 versions yet).
     const canNative = !!v.canPlayType("application/vnd.apple.mpegurl");
+    // Safari and the Mac app decode HEVC (10-bit especially) in their own HLS player but not through Media
+    // Source: there hls.js runs the clock and the sound over a black picture. HEVC titles use the native player
+    // there, with the Quality menu switching between single-version playlists.
+    const appleWebKit = /Apple/.test(navigator.vendor || "");
+    if (canNative && appleWebKit && /hvc|hev/i.test(p.codec || "") && p.video !== "h264") return this.playNative(start);
     const Hls = await loadHls();
     if (!Hls || !Hls.isSupported()) {
       if (canNative) return this.playNative(start);
@@ -143,7 +148,13 @@ class Player {
     this.audioDone = false;
     v.querySelector("source")?.remove();
     v.removeAttribute("src");
-    v.src = this.p.hls;
+    // pick the version the viewer chose last time (Auto unless they picked one)
+    const lv = this.nativeLevels(), want = prefs().quality;
+    this.nq = "auto";
+    if (lv.length > 1 && want && want !== "auto") this.nq = (want === "original" ? lv[0] : lv.find((l) => l.height && l.height <= +want))?.key || "auto";
+    if (lv.length > 1) $(".p-q:not(.p-a)", this.root).classList.remove("hidden");
+    this.showQuality();
+    v.src = this.nativeSrc(this.nq);
     v.addEventListener("loadedmetadata", () => { if (start > 1) v.currentTime = start; this.setupAudio(); }, { once: true });
     v.audioTracks?.addEventListener?.("addtrack", () => { this.audioDone = false; this.setupAudio(); });
     v.audioTracks?.addEventListener?.("change", () => this.showAudio());
@@ -156,6 +167,31 @@ class Player {
   }
 
   // ------------------------------------------------------------------ quality (hls.js only; Safari picks on its own)
+
+  // Safari's own HLS picks versions by itself; to choose one, load a playlist with only that version.
+  nativeLevels() {
+    const vs = [...(this.p.versions || [])].sort((a, b) => b.height - a.height);
+    return vs.length ? [{ key: "orig", name: "Original" }, ...vs.map((x) => ({ key: `q${x.height}`, name: `${x.height}p`, height: x.height }))] : [];
+  }
+
+  nativeSrc(key) {
+    return key && key !== "auto" ? this.p.hls + (this.p.hls.includes("?") ? "&" : "?") + "v=" + key : this.p.hls;
+  }
+
+  setNativeQuality(key) {
+    const v = this.v, t = v.currentTime, paused = v.paused;
+    this.nq = key;
+    const l = this.nativeLevels().find((x) => x.key === key);
+    savePrefs({ quality: key === "auto" ? "auto" : key === "orig" ? "original" : String(l?.height || "auto") });
+    v.addEventListener("loadedmetadata", () => {
+      v.currentTime = t;
+      this.audioDone = false;
+      this.setupAudio();
+      if (!paused) v.play().catch(() => {});
+    }, { once: true });
+    v.src = this.nativeSrc(key);
+    this.showQuality();
+  }
 
   levels() {
     if (!this.hls) return [];
@@ -179,6 +215,10 @@ class Player {
 
   showQuality() {
     const b = $(".p-q .q-label", this.root);
+    if (b && !this.hls && this.native) {
+      b.textContent = this.nq === "auto" ? "Auto" : this.nativeLevels().find((l) => l.key === this.nq)?.name || "Auto";
+      return;
+    }
     if (!b || !this.hls) return;
     const cur = this.levels().find((l) => l.i === this.hls.currentLevel);
     const auto = this.hls.autoLevelEnabled;
@@ -186,7 +226,7 @@ class Player {
   }
 
   setQuality(v) {
-    if (!this.hls) return;
+    if (!this.hls) return this.native && this.setNativeQuality(v);
     if (v === "auto") { this.hls.currentLevel = -1; savePrefs({ quality: "auto" }); }
     else {
       const l = this.levels().find((x) => x.i === +v);
@@ -275,7 +315,10 @@ class Player {
     const pn = $(".p-panel", this.root);
     if (pn.classList.contains("open") && pn.dataset.kind === kind) { pn.classList.remove("open"); return; }
     pn.dataset.kind = kind;
-    if (kind === "quality") {
+    if (kind === "quality" && !this.hls) {
+      pn.innerHTML = `<h4>Quality</h4><button class="${this.nq === "auto" ? "on" : ""}" data-q="auto">${icon("check")} Auto <small class="muted">adjusts to your connection</small></button>`
+        + this.nativeLevels().map((l) => `<button class="${l.key === this.nq ? "on" : ""}" data-q="${l.key}">${icon("check")} ${esc(l.name)}</button>`).join("");
+    } else if (kind === "quality") {
       const auto = this.hls?.autoLevelEnabled;
       pn.innerHTML = `<h4>Quality</h4><button class="${auto ? "on" : ""}" data-q="auto">${icon("check")} Auto <small class="muted">adjusts to your connection</small></button>`
         + this.levels().map((l) => `<button class="${!auto && l.i === this.hls.currentLevel ? "on" : ""}" data-q="${l.i}">${icon("check")} ${esc(this.qName(l))} <small class="muted">${(l.bitrate / 1e6).toFixed(1)} Mbps</small></button>`).join("");

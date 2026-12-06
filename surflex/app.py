@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, gpu
+from . import __version__, gpu, media
 from .auth import Auth, MediaSigner
 from .catalog import Catalog
 from .config import Settings
@@ -1231,6 +1231,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return Response("Not found", status_code=404)
         ext = p.suffix.lower()
         headers = {"Cache-Control": "private, no-cache" if ext == ".m3u8" else "private, max-age=86400"}
+        if kind == "hls" and rest == "master.m3u8":
+            only = request.query_params.get("v")
+            if only and not re.match(r"^(orig|q\d{3,4})$", only):
+                return Response("Not found", status_code=404)
+            return Response(media.master_for(p.read_text(), only), media_type=MEDIA_TYPES.get(ext), headers=headers)
         return FileResponse(p, media_type=MEDIA_TYPES.get(ext), headers=headers)
 
     @app.get("/m/{tok}/trash/{entry_id}/{name}")

@@ -501,3 +501,23 @@ def test_model_switches_and_tmdb_key_from_the_app(env, monkeypatch):
         bh = {"Authorization": "Bearer " + c.post(f"/api/v1/auth/link/{inv}",
                                                     json={"password": PW, "email": "m@example.com"}).json()["token"]}
         assert c.patch("/api/v1/admin/models", json={"clip": False}, headers=bh).status_code == 403
+
+
+def test_master_playlist_codecs_and_single_versions():
+    from surflex.media import fix_codecs, master_for
+    master = "\n".join([
+        "#EXTM3U", "#EXT-X-VERSION:7",
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Hindi",DEFAULT=YES,URI="a0/index.m3u8"',
+        '#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1280x688,CODECS="hvc1.2.4.L93.B01,mp4a.40.2",AUDIO="aud"',
+        "v/index.m3u8", "",
+        '#EXT-X-STREAM-INF:BANDWIDTH=1600000,RESOLUTION=894x480,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="aud"',
+        "q480/index.m3u8", ""])
+    # Chrome refuses ffmpeg's long HEVC constraint byte; it must be two hex digits
+    assert 'CODECS="hvc1.2.4.L93.B0,mp4a.40.2"' in fix_codecs(master)
+    assert fix_codecs("hev1.1.6.L120.90.00") == "hev1.1.6.L120.90.00"
+    assert fix_codecs("avc1.4d401f") == "avc1.4d401f"
+    orig = master_for(master, "orig")
+    assert "v/index.m3u8" in orig and "q480" not in orig and "a0/index.m3u8" in orig
+    low = master_for(master, "q480")
+    assert "q480/index.m3u8" in low and "v/index.m3u8" not in low and "a0/index.m3u8" in low
+    assert master_for(master).count("#EXT-X-STREAM-INF") == 2

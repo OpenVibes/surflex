@@ -217,6 +217,39 @@ def package(src: Path | str, out: Path, info: dict[str, Any], hevc_mode: str = "
     return {"video": plan}
 
 
+def fix_codecs(text: str) -> str:
+    """ffmpeg writes HEVC codec strings like hvc1.2.4.L93.B01. Each constraint byte should be two hex digits
+    (hvc1.2.4.L93.B0), and Chrome refuses the long form, so hls.js would skip the original version there."""
+    def one(m: re.Match) -> str:
+        bytes_ = [b[:2] for b in m.group(2).split(".") if b][:6]
+        return m.group(1) + "".join("." + b for b in bytes_)
+    return re.sub(r"((?:hvc1|hev1)\.[0-9A-Za-z]+\.[0-9A-Fa-f]+\.[LH]\d+)((?:\.[0-9A-Fa-f]+)*)", one, text)
+
+
+def master_for(text: str, only: str | None = None) -> str:
+    """The master playlist as served: codec strings fixed, and with ``only`` ("orig" or a low-speed folder
+    such as "q480") just that one version, for players that can't switch versions themselves (Safari's own
+    HLS, used for HEVC there)."""
+    text = fix_codecs(text)
+    if not only:
+        return text
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("#EXT-X-STREAM-INF:") and i + 1 < len(lines):
+            folder = lines[i + 1].split("/")[0]
+            if (only == "orig" and not re.match(r"q\d+$", folder)) or folder == only:
+                out += [line, lines[i + 1]]
+            i += 2
+            continue
+        if line.strip():
+            out.append(line)
+        i += 1
+    return "\n".join(out) + "\n"
+
+
 def _default_audio(audio: list[dict[str, Any]]) -> int:
     for a in audio:
         if a.get("default"):
@@ -237,7 +270,7 @@ def _fix_master(path: Path, audio: list[dict[str, Any]]) -> None:
             label = f"{label} {used[label]}"
         label = label.replace('"', "'")
         text = re.sub(rf'NAME="audio_{a["n"] + 1}"', f'NAME="{label}"', text, count=1)
-    path.write_text(text)
+    path.write_text(fix_codecs(text))
 
 
 # ---------------------------------------------------------------------- low-speed versions (adaptive bitrate)
