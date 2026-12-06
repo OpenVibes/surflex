@@ -1,0 +1,38 @@
+name: Deploy site
+
+# Publishes site/ to GitHub Pages (https://openvibes.github.io/surflex/).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      # Pages lets browsers cache CSS and JS for 10 minutes; versioning the URLs with the
+      # commit makes every visitor get the files the page was written for.
+      - name: Version the CSS and JS URLs
+        run: sed -i -E "s~((href|src)=\"[^\":?#]*\.(css|js))\"~\1?v=${GITHUB_SHA::8}\"~g" site/*.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

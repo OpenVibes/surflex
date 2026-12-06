@@ -5,7 +5,7 @@
 <p align="center"><b>Your own streaming service.</b> Movies, shows, home videos and photos, streamed from a computer you own,<br>
 with local AI that works out what's in every file.</p>
 
-<p align="center"><a href="#run-it">Run it</a> · <a href="#what-it-does">Features</a> · <a href="#gpu">GPU</a> · <a href="#settings">Settings</a> · <a href="#mac-app">Mac app</a></p>
+<p align="center"><a href="https://openvibes.github.io/surflex/"><b>Website</b></a> · <a href="#run-it">Run it</a> · <a href="#what-it-does">Features</a> · <a href="#gpu">GPU</a> · <a href="#settings">Settings</a> · <a href="#mac-app">Mac app</a></p>
 
 ![The Surflex home screen](site/assets/shots/home.webp)
 
