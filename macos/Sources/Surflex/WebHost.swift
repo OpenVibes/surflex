@@ -107,6 +107,7 @@ final class WebHost: NSObject, WKNavigationDelegate, WKUIDelegate {
         let ns = error as NSError
         if ns.code == NSURLErrorCancelled || ns.domain == "WebKitErrorDomain" && ns.code == 102 { return }
         let host = model.server?.absoluteString ?? "the server"
+        NSLog("Surflex: couldn't load %@: %@", host, ns.description)
         let html = """
         <!doctype html><meta charset="utf-8"><style>
         body{margin:0;height:100vh;display:grid;place-items:center;background:#0a0a0b;color:#f5f5f6;

@@ -8,7 +8,9 @@ BUILD=1
 APP="dist/Surflex.app"
 DMG="dist/Surflex-$VERSION.dmg"
 
-swift build -c release
+# Universal: Apple Silicon and Intel Macs.
+swift build -c release --arch arm64 --arch x86_64
+BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
 
 if [ ! -f AppIcon.icns ] || [ ! -f Mark.png ]; then
   python3 make-icon.py
@@ -18,7 +20,7 @@ fi
 
 rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/Surflex "$APP/Contents/MacOS/Surflex"
+cp "$BIN/Surflex" "$APP/Contents/MacOS/Surflex"
 cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Mark.png "$APP/Contents/Resources/Mark.png"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -41,11 +43,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright 2026 OpenVibes</string>
-  <!-- A Surflex server is usually plain HTTP on a private network (LAN or Tailscale). -->
+  <!-- A Surflex server is usually plain HTTP on a private network (LAN or Tailscale). Only
+       NSAllowsArbitraryLoads: adding NSAllowsLocalNetworking (or ...InWebContent) makes macOS ignore it,
+       and then a server at an IP address such as a Tailscale 100.x one can't load. -->
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsArbitraryLoads</key><true/>
-    <key>NSAllowsLocalNetworking</key><true/>
   </dict>
   <key>NSLocalNetworkUsageDescription</key><string>Surflex connects to your media server on your network.</string>
 </dict>

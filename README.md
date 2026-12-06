@@ -154,7 +154,7 @@ docker exec -it surflex-api-1 surflex reset-link --email you@example.com
 
 ## Mac app
 
-`macos/build.sh` builds `Surflex.app` and a DMG (needs Xcode's Swift toolchain). The app is a native
+Download the DMG from the [latest release](https://github.com/OpenVibes/surflex/releases/latest) (Apple Silicon and Intel, macOS 14 or later), or build it yourself: `macos/build.sh` writes `Surflex.app` and a DMG (needs Xcode's Swift toolchain). The app is a native
 window around the web app, with full-screen video, AirPlay, native HLS (so HEVC plays) and a first-run
 screen for the server address. It's ad-hoc signed: the first time, right-click it and choose Open.
 
