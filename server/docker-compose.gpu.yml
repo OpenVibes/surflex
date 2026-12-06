@@ -1,0 +1,14 @@
+# Use an NVIDIA GPU for CLIP and Whisper. Needs the NVIDIA Container Toolkit on the host.
+#   SURFLEX_TORCH_INDEX=https://download.pytorch.org/whl/cu128 \
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+services:
+  api:
+    environment:
+      SURFLEX_DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

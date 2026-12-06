@@ -1,0 +1,403 @@
+// The player: HLS (native in Safari and the Mac app, hls.js elsewhere), audio track and subtitle
+// switching, scrub thumbnails, resume, keyboard shortcuts and progress saving.
+import { api } from "./api.js";
+import { $, $$, clock, el, esc, icon, toast } from "./ui.js";
+
+let hlsPromise = null;
+export function loadHls() {
+  if (window.Hls) return Promise.resolve(window.Hls);
+  hlsPromise ||= new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = "vendor/hls.min.js";
+    s.onload = () => resolve(window.Hls);
+    s.onerror = () => resolve(null);
+    document.head.append(s);
+  });
+  return hlsPromise;
+}
+
+let current = null;
+
+export function closePlayer() {
+  current?.destroy();
+  current = null;
+}
+
+export async function openPlayer(id, { t = null, onClose } = {}) {
+  if (current?.id === id) { if (t != null) current.seek(t); return; }
+  closePlayer();
+  let p;
+  try { p = await api(`/items/${id}/play`); }
+  catch (e) { toast(e.message, "bad"); onClose?.(); return; }
+  current = new Player(p, t, onClose);
+}
+
+const PREF = "surflex.player";
+const prefs = () => { try { return JSON.parse(localStorage.getItem(PREF) || "{}"); } catch { return {}; } };
+const savePrefs = (o) => localStorage.setItem(PREF, JSON.stringify({ ...prefs(), ...o }));
+
+class Player {
+  constructor(p, t, onClose) {
+    this.p = p;
+    this.id = p.id;
+    this.onClose = onClose;
+    this.started = false;
+    this.lastSave = 0;
+    this.subIndex = -1;
+    this.cues = [];
+    this.root = el(`<div class="player paused ui" role="region" aria-label="Video player">
+      <video playsinline preload="auto"></video>
+      <div class="shade"></div>
+      <div class="cues" aria-live="off"></div>
+      <div class="p-spin"></div>
+      <div class="p-center">${icon("play")}</div>
+      <div class="p-top">
+        <button class="icon-btn" data-act="close" aria-label="Back">${icon("back")}</button>
+        <div class="p-title"><b>${esc(p.title)}</b><small>${esc(p.year || "")}</small></div>
+      </div>
+      <div class="p-bottom">
+        <div class="scrub" role="slider" aria-label="Seek" tabindex="0">
+          <div class="track"><div class="buf"></div><div class="fill"></div><div class="knob"></div></div>
+          <div class="tip"><div class="thumb"></div><span>0:00</span></div>
+        </div>
+        <div class="p-ctrls">
+          <button class="icon-btn" data-act="play" aria-label="Play">${icon("play")}</button>
+          <button class="icon-btn" data-act="back" aria-label="Back 10 seconds">${icon("back10")}</button>
+          <button class="icon-btn" data-act="fwd" aria-label="Forward 10 seconds">${icon("fwd10")}</button>
+          <div class="vol"><button class="icon-btn" data-act="mute" aria-label="Mute">${icon("vol")}</button><input type="range" min="0" max="1" step="0.02" aria-label="Volume"></div>
+          <span class="time">0:00 / ${clock(p.duration)}</span>
+          <span class="grow"></span>
+          <button class="icon-btn" data-act="speed" aria-label="Speed" title="Speed">${icon("speed")}</button>
+          <button class="icon-btn" data-act="tracks" aria-label="Audio and subtitles" title="Audio and subtitles (C)">${icon("cc")}</button>
+          <button class="icon-btn hide-sm" data-act="pip" aria-label="Picture in picture" title="Picture in picture">${icon("pip")}</button>
+          <button class="icon-btn" data-act="full" aria-label="Full screen" title="Full screen (F)">${icon("full")}</button>
+        </div>
+      </div>
+      <div class="p-panel" role="menu"></div>
+    </div>`);
+    document.body.append(this.root);
+    document.body.style.overflow = "hidden";
+    this.v = $("video", this.root);
+    this.v.volume = prefs().volume ?? 1;
+    this.v.muted = !!prefs().muted;
+    $(".vol input", this.root).value = this.v.volume;
+    if (!document.pictureInPictureEnabled) $("[data-act=pip]", this.root).remove();
+    this.bind();
+    this.load(t != null ? t : p.resume || 0);
+    this.loadSubs();
+  }
+
+  async load(start) {
+    const v = this.v, p = this.p;
+    this.startAt = start;
+    if (v.canPlayType("application/vnd.apple.mpegurl")) {
+      this.native = true;
+      v.src = p.hls;
+      v.addEventListener("loadedmetadata", () => { if (start > 1) v.currentTime = start; this.setupAudio(); }, { once: true });
+    } else {
+      const Hls = await loadHls();
+      if (!Hls || !Hls.isSupported()) { this.fail("This browser can't play streaming video. Try Safari, Chrome or the Surflex Mac app."); return; }
+      this.hls = new Hls({ startPosition: start > 1 ? start : -1, maxBufferLength: 40, maxMaxBufferLength: 120, enableWorker: true });
+      this.hls.on(Hls.Events.ERROR, (_, data) => {
+        if (!data.fatal) return;
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recovered) { this.recovered = true; this.hls.recoverMediaError(); return; }
+        if (data.details === "manifestParsingError" || data.details === "manifestLoadError") return this.fail("The stream couldn't be loaded. The link may have expired: reopen the title.");
+        if (/hvc|hev/i.test(p.codec || "")) return this.fail("This video is HEVC (H.265) and this browser can't decode it. Open it in Safari or the Surflex Mac app, or ask an admin to set SURFLEX_HEVC=h264.");
+        this.fail("Playback stopped: " + (data.details || "unknown error"));
+      });
+      this.hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.setupAudio());
+      this.hls.loadSource(p.hls);
+      this.hls.attachMedia(v);
+    }
+    if (start > 30) this.notice(`Resuming at ${clock(start)}`, "Start over", () => this.seek(0));
+    v.play().catch(() => this.root.classList.add("paused"));
+  }
+
+  fail(msg) {
+    this.root.querySelector(".p-end")?.remove();
+    this.root.append(el(`<div class="p-end"><div><h2 style="letter-spacing:-.03em">Can't play this here</h2><p class="muted" style="max-width:52ch">${esc(msg)}</p><button class="btn ghost" data-act="close">Back</button></div></div>`));
+  }
+
+  // ------------------------------------------------------------------ tracks
+
+  audioTracks() {
+    if (this.hls) return this.hls.audioTracks.map((t, i) => ({ i, label: t.name || t.lang || `Track ${i + 1}`, on: i === this.hls.audioTrack }));
+    const at = this.v.audioTracks;
+    if (!at) return [];
+    return [...at].map((t, i) => ({ i, label: t.label || t.language || `Track ${i + 1}`, on: t.enabled }));
+  }
+
+  setAudio(i) {
+    if (this.hls) this.hls.audioTrack = i;
+    else if (this.v.audioTracks) [...this.v.audioTracks].forEach((t, k) => { t.enabled = k === i; });
+    const label = this.audioTracks()[i]?.label;
+    if (label) savePrefs({ audio: label.split(" ")[0] });
+  }
+
+  setupAudio() {
+    if (this.audioDone) return;
+    const want = prefs().audio || this.p.audio?.find((a) => a.default)?.label;
+    const tracks = this.audioTracks();
+    if (!tracks.length) return;
+    this.audioDone = true;
+    const k = tracks.findIndex((t) => want && t.label.startsWith(want));
+    if (k >= 0 && !tracks[k].on) this.setAudio(k);
+  }
+
+  async loadSubs() {
+    const list = this.p.subs || [];
+    const want = prefs().subs;
+    const k = want ? list.findIndex((s) => s.label === want || s.lang === want) : -1;
+    if (k >= 0) this.setSub(k, false);
+  }
+
+  async setSub(i, remember = true) {
+    this.subIndex = i;
+    this.cues = [];
+    $(".cues", this.root).innerHTML = "";
+    if (remember) savePrefs({ subs: i >= 0 ? this.p.subs[i].label : "" });
+    if (i < 0) return;
+    try {
+      const r = await fetch(this.p.subs[i].url);
+      this.cues = parseVtt(await r.text());
+    } catch { toast("Couldn't load those subtitles", "bad"); }
+  }
+
+  drawCues() {
+    const box = $(".cues", this.root);
+    if (!this.cues.length) { if (box.innerHTML) box.innerHTML = ""; return; }
+    const t = this.v.currentTime;
+    const on = this.cues.filter((c) => c[0] <= t && t <= c[1]).map((c) => c[2]);
+    const text = on.join("\n");
+    if (box.dataset.t !== text) { box.dataset.t = text; box.innerHTML = text ? `<span>${esc(text)}</span>` : ""; }
+  }
+
+  panel(kind) {
+    const pn = $(".p-panel", this.root);
+    if (pn.classList.contains("open") && pn.dataset.kind === kind) { pn.classList.remove("open"); return; }
+    pn.dataset.kind = kind;
+    if (kind === "speed") {
+      const r = this.v.playbackRate;
+      pn.innerHTML = `<h4>Speed</h4>` + [0.75, 1, 1.25, 1.5, 2].map((s) => `<button class="${s === r ? "on" : ""}" data-speed="${s}">${icon("check")} ${s === 1 ? "Normal" : s + "×"}</button>`).join("");
+    } else {
+      const aud = this.audioTracks();
+      pn.innerHTML = (aud.length > 1 ? `<h4>Audio</h4>` + aud.map((a) => `<button class="${a.on ? "on" : ""}" data-aud="${a.i}">${icon("check")} ${esc(a.label)}</button>`).join("") : "")
+        + `<h4>Subtitles</h4><button class="${this.subIndex < 0 ? "on" : ""}" data-sub="-1">${icon("check")} Off</button>`
+        + (this.p.subs || []).map((s, i) => `<button class="${i === this.subIndex ? "on" : ""}" data-sub="${i}">${icon("check")} ${esc(s.label)}${s.forced ? " (forced)" : ""}${s.sdh ? " (SDH)" : ""}</button>`).join("")
+        + (!(this.p.subs || []).length ? `<p class="muted" style="padding:4px 10px;margin:0;font-size:13px">None yet. Surflex writes subtitles with speech recognition when a file has none.</p>` : "");
+    }
+    pn.classList.add("open");
+  }
+
+  // ------------------------------------------------------------------ controls
+
+  bind() {
+    const v = this.v, r = this.root;
+    const scrub = $(".scrub", r), fill = $(".fill", r), buf = $(".buf", r), knob = $(".knob", r), tip = $(".tip", r);
+    const timeEl = $(".time", r), center = $(".p-center", r);
+    const D = () => v.duration && isFinite(v.duration) ? v.duration : this.p.duration || 0;
+    let hideT;
+    const wake = () => {
+      r.classList.add("ui");
+      clearTimeout(hideT);
+      hideT = setTimeout(() => { if (!v.paused && !$(".p-panel.open", r)) r.classList.remove("ui"); }, 2600);
+    };
+    this.wake = wake;
+    const bump = (name) => { center.innerHTML = icon(name); center.classList.remove("bump"); void center.offsetWidth; center.classList.add("bump"); };
+    const toggle = () => { if (v.paused) { v.play(); bump("play"); } else { v.pause(); bump("pause"); } };
+    this.toggle = toggle;
+
+    v.addEventListener("play", () => { r.classList.remove("paused"); $("[data-act=play]", r).innerHTML = icon("pause"); wake(); });
+    v.addEventListener("pause", () => { r.classList.add("paused"); $("[data-act=play]", r).innerHTML = icon("play"); this.save(true); });
+    v.addEventListener("waiting", () => r.classList.add("waiting"));
+    v.addEventListener("playing", () => r.classList.remove("waiting"));
+    v.addEventListener("canplay", () => r.classList.remove("waiting"));
+    v.addEventListener("volumechange", () => {
+      $("[data-act=mute]", r).innerHTML = icon(v.muted || v.volume === 0 ? "mute" : "vol");
+      savePrefs({ volume: v.volume, muted: v.muted });
+    });
+    v.addEventListener("timeupdate", () => {
+      const d = D();
+      if (!this.dragging && d) { const f = v.currentTime / d; fill.style.width = `${f * 100}%`; knob.style.left = `${f * 100}%`; }
+      timeEl.textContent = `${clock(v.currentTime)} / ${clock(d)}`;
+      this.drawCues();
+      this.save();
+    });
+    v.addEventListener("progress", () => {
+      const d = D();
+      if (!d || !v.buffered.length) return;
+      for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 1) buf.style.width = `${(v.buffered.end(i) / d) * 100}%`;
+    });
+    v.addEventListener("ended", () => this.ended());
+    v.addEventListener("error", () => { if (this.native) this.fail("This file couldn't be played here. The link may have expired: reopen the title."); });
+
+    // scrub with thumbnails
+    const at = (e) => { const b = scrub.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)); };
+    const preview = (f) => {
+      const d = D(), t = f * d, tr = this.p.trick;
+      tip.style.left = `${Math.min(Math.max(f * 100, 8), 92)}%`;
+      $("span", tip).textContent = clock(t);
+      const th = $(".thumb", tip);
+      if (tr && tr.sprites?.length) {
+        const k = Math.min(tr.count - 1, Math.floor(t / tr.interval)), per = tr.cols * tr.rows;
+        const sheet = tr.sprites[Math.floor(k / per)];
+        if (sheet) {
+          const n = k % per, col = n % tr.cols, row = Math.floor(n / tr.cols);
+          const rows = Math.ceil(Math.min(per, tr.count - Math.floor(k / per) * per) / tr.cols);
+          th.style.display = "";
+          th.style.backgroundImage = `url("${tr.base}${sheet}")`;
+          th.style.backgroundSize = `${tr.cols * 100}% ${rows * 100}%`;
+          th.style.backgroundPosition = `${(col / (tr.cols - 1)) * 100}% ${rows > 1 ? (row / (rows - 1)) * 100 : 0}%`;
+        }
+      } else th.style.display = "none";
+    };
+    scrub.addEventListener("pointermove", (e) => { preview(at(e)); if (this.dragging) { const f = at(e); fill.style.width = `${f * 100}%`; knob.style.left = `${f * 100}%`; } });
+    scrub.addEventListener("pointerdown", (e) => { this.dragging = true; scrub.classList.add("drag"); scrub.setPointerCapture(e.pointerId); preview(at(e)); });
+    scrub.addEventListener("pointerup", (e) => { if (!this.dragging) return; this.dragging = false; scrub.classList.remove("drag"); this.seek(at(e) * D()); });
+    scrub.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.stopPropagation(); this.seek(v.currentTime + (e.key === "ArrowLeft" ? -5 : 5)); } });
+
+    $(".vol input", r).addEventListener("input", (e) => { v.volume = +e.target.value; v.muted = v.volume === 0; });
+    r.addEventListener("pointermove", wake);
+    r.addEventListener("click", (e) => {
+      const a = e.target.closest("[data-act]")?.dataset.act;
+      const pn = $(".p-panel", r);
+      if (e.target.closest(".p-panel")) {
+        const b = e.target.closest("button");
+        if (b?.dataset.aud) this.setAudio(+b.dataset.aud);
+        if (b?.dataset.sub) this.setSub(+b.dataset.sub);
+        if (b?.dataset.speed) v.playbackRate = +b.dataset.speed;
+        if (b) pn.classList.remove("open");
+        return;
+      }
+      if (!a && (e.target === v || e.target.classList.contains("shade") || e.target.classList.contains("cues"))) {
+        if (pn.classList.contains("open")) { pn.classList.remove("open"); return; }
+        return toggle();
+      }
+      if (a !== "tracks" && a !== "speed") pn.classList.remove("open");
+      if (a === "play") toggle();
+      if (a === "back") this.seek(v.currentTime - 10);
+      if (a === "fwd") this.seek(v.currentTime + 10);
+      if (a === "mute") v.muted = !v.muted;
+      if (a === "full") this.fullscreen();
+      if (a === "pip") v.requestPictureInPicture?.().catch(() => {});
+      if (a === "tracks" || a === "speed") this.panel(a);
+      if (a === "close") this.close();
+    });
+    r.addEventListener("dblclick", (e) => { if (e.target === v || e.target.classList.contains("shade")) this.fullscreen(); });
+    this.key = (e) => {
+      if (e.target.closest("input, textarea, select") && e.target.type !== "range") return;
+      const k = e.key.toLowerCase();
+      const map = {
+        " ": toggle, k: toggle, f: () => this.fullscreen(), m: () => { v.muted = !v.muted; },
+        j: () => this.seek(v.currentTime - 10), l: () => this.seek(v.currentTime + 10),
+        arrowleft: () => this.seek(v.currentTime - 5), arrowright: () => this.seek(v.currentTime + 5),
+        arrowup: () => { v.volume = Math.min(1, v.volume + 0.1); v.muted = false; }, arrowdown: () => { v.volume = Math.max(0, v.volume - 0.1); },
+        c: () => this.cycleSubs(), escape: () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) this.close(); },
+      };
+      if (/^[0-9]$/.test(k)) { this.seek((D() * +k) / 10); e.preventDefault(); wake(); return; }
+      if (map[k]) { e.preventDefault(); map[k](); wake(); }
+    };
+    addEventListener("keydown", this.key);
+    this.vis = () => { if (document.hidden) this.save(true); };
+    document.addEventListener("visibilitychange", this.vis);
+    this.unload = () => this.save(true, true);
+    addEventListener("pagehide", this.unload);
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: this.p.title, artist: "Surflex" });
+      navigator.mediaSession.setActionHandler("seekbackward", () => this.seek(v.currentTime - 10));
+      navigator.mediaSession.setActionHandler("seekforward", () => this.seek(v.currentTime + 10));
+    }
+    wake();
+  }
+
+  cycleSubs() {
+    const n = (this.p.subs || []).length;
+    if (!n) return toast("No subtitles for this one yet");
+    const next = this.subIndex + 1 >= n ? -1 : this.subIndex + 1;
+    this.setSub(next);
+    toast(next < 0 ? "Subtitles off" : `Subtitles: ${this.p.subs[next].label}`);
+  }
+
+  seek(t) {
+    const d = this.v.duration || this.p.duration || 0;
+    this.v.currentTime = Math.max(0, Math.min(d ? d - 0.5 : t, t));
+    this.wake?.();
+  }
+
+  fullscreen() {
+    const r = this.root;
+    const fs = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fs) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else if (r.requestFullscreen) r.requestFullscreen().catch(() => {});
+    else if (r.webkitRequestFullscreen) r.webkitRequestFullscreen();
+    else if (this.v.webkitEnterFullscreen) this.v.webkitEnterFullscreen();
+    setTimeout(() => { $("[data-act=full]", r).innerHTML = icon(document.fullscreenElement || document.webkitFullscreenElement ? "unfull" : "full"); }, 200);
+  }
+
+  notice(text, action, fn) {
+    const n = el(`<div class="p-toast">${esc(text)}${action ? `<button class="btn sm ghost">${esc(action)}</button>` : ""}</div>`);
+    if (action) $("button", n).onclick = (e) => { e.stopPropagation(); fn(); n.remove(); };
+    this.root.append(n);
+    setTimeout(() => n.remove(), 6000);
+  }
+
+  save(force = false, beacon = false) {
+    const v = this.v;
+    if (!v || !(v.currentTime > 0)) return;
+    const now = Date.now();
+    if (!force && now - this.lastSave < 10000) return;
+    this.lastSave = now;
+    const body = { position: v.currentTime, duration: v.duration && isFinite(v.duration) ? v.duration : this.p.duration, started: !this.started };
+    this.started = true;
+    if (beacon) {
+      fetch(`/api/v1/items/${this.id}/progress`, { method: "POST", keepalive: true,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("surflex.token")}` }, body: JSON.stringify(body) }).catch(() => {});
+      return;
+    }
+    api(`/items/${this.id}/progress`, { method: "POST", body }).catch(() => {});
+  }
+
+  ended() {
+    this.save(true);
+    const end = el(`<div class="p-end"><div><span class="kicker"><span class="bar"></span>Finished</span>
+      <h2 style="font-size:40px;letter-spacing:-.04em;margin:10px 0 18px">${esc(this.p.title)}</h2>
+      <div style="display:flex;gap:10px;justify-content:center"><button class="btn ghost" data-again>${icon("refresh")} Watch again</button><button class="btn primary" data-act="close">Back to Surflex</button></div></div></div>`);
+    $("[data-again]", end).onclick = (e) => { e.stopPropagation(); end.remove(); this.seek(0); this.v.play(); };
+    this.root.append(end);
+  }
+
+  close() {
+    this.save(true);
+    const cb = this.onClose;
+    closePlayer();
+    cb?.();
+  }
+
+  destroy() {
+    this.save(true);
+    removeEventListener("keydown", this.key);
+    removeEventListener("pagehide", this.unload);
+    document.removeEventListener("visibilitychange", this.vis);
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    this.hls?.destroy();
+    this.v.pause();
+    this.v.removeAttribute("src");
+    this.v.load();
+    this.root.remove();
+    document.body.style.overflow = "";
+  }
+}
+
+function parseVtt(text) {
+  const out = [];
+  const ts = (s) => { const m = s.trim().match(/(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})/); return m ? (+(m[1] || 0)) * 3600 + +m[2] * 60 + +m[3] + +m[4] / 1000 : 0; };
+  for (const block of text.replace(/\r/g, "").split(/\n\s*\n/)) {
+    const lines = block.split("\n");
+    const i = lines.findIndex((l) => l.includes("-->"));
+    if (i < 0) continue;
+    const [a, b] = lines[i].split("-->");
+    const body = lines.slice(i + 1).join("\n").replace(/<[^>]+>/g, "").replace(/\{[^}]*\}/g, "").trim();
+    if (body) out.push([ts(a), ts(b), body]);
+  }
+  return out;
+}

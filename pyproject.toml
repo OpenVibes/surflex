@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "surflex"
+version = "0.1.0"
+description = "Your own streaming service: a self-hosted server for your movies, home videos and photos, with accounts, API keys and on-device ML."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "pydantic>=2.7",
+  "pillow>=10",
+  "pillow-heif>=0.18",
+  "numpy>=1.26",
+  "guessit>=3.8",
+  "segno>=1.6",
+]
+
+[project.optional-dependencies]
+# CLIP (scene tags, visual search, poster picks) and Whisper (subtitles). Install torch first from
+# https://download.pytorch.org/whl/cpu (or a CUDA index) to keep the image small.
+ml = ["open_clip_torch>=2.24", "faster-whisper>=1.0"]
+test = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+surflex = "surflex.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["surflex*"]
+
+[tool.setuptools.package-data]
+surflex = ["web/*", "web/**/*"]

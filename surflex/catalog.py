@@ -1,0 +1,450 @@
+"""What a person sees: who may see which library, cards and rows for the home page, title pages,
+recommendations and search (titles, spoken lines and what's on screen)."""
+
+from __future__ import annotations
+
+import hashlib
+import random
+import re
+import threading
+import time
+from typing import Any
+
+import numpy as np
+
+from .db import DB, NotFound, jload, now
+from .ml import Vision
+from .pipeline import LABELS, from_blob, stages_for
+
+RES = [(2000, "4K"), (1400, "1440p"), (1000, "1080p"), (700, "720p"), (0, "SD")]
+
+
+def res_label(w: int | None, h: int | None) -> str:
+    if not w or not h:
+        return ""
+    long = max(w, h * 16 / 9)  # letterboxed 1920x800 is still 1080p
+    for edge, label in ((3200, "4K"), (2200, "1440p"), (1700, "1080p"), (1100, "720p")):
+        if long >= edge:
+            return label
+    return "SD"
+
+
+class Catalog:
+    def __init__(self, db: DB, vision: Vision):
+        self.db = db
+        self.vision = vision
+        self._vec_lock = threading.Lock()
+        self._frames: tuple[float, np.ndarray, list[tuple[str, float, str]]] | None = None
+
+    # ------------------------------------------------------------------ who sees what
+
+    def libraries_for(self, user: dict[str, Any]) -> list[str]:
+        out = []
+        admin = user["role"] in ("owner", "admin")
+        for lib in self.db.q("SELECT id, access FROM libraries"):
+            a = lib["access"]
+            if admin or a == "everyone" or (a not in ("admins", "everyone") and user["id"] in (jload(a, []) or [])):
+                out.append(lib["id"])
+        return out
+
+    def _libs_sql(self, user: dict[str, Any]) -> tuple[str, list[str]]:
+        libs = self.libraries_for(user) or ["-"]
+        return f"library_id IN ({','.join('?' * len(libs))})", libs
+
+    def get(self, user: dict[str, Any], item_id: str) -> dict[str, Any]:
+        it = self.db.one("SELECT * FROM items WHERE id=?", (item_id,))
+        if not it or it["library_id"] not in self.libraries_for(user):
+            raise NotFound("Not found.")
+        return it
+
+    def can_see(self, user: dict[str, Any], item_id: str) -> bool:
+        lib = self.db.val("SELECT library_id FROM items WHERE id=?", (item_id,))
+        return bool(lib) and lib in self.libraries_for(user)
+
+    # ------------------------------------------------------------------ search index
+
+    def index(self, item_id: str) -> None:
+        it = self.db.one("SELECT * FROM items WHERE id=?", (item_id,))
+        self.db.x("DELETE FROM fts_items WHERE item_id=?", (item_id,))
+        if not it:
+            return
+        words = jload(it["tags"], []) + jload(it["genres"], []) + jload(it["keywords"], []) + \
+            [p["name"] for p in jload(it["people"], [])] + [it["mood"] or "", it["edition"] or ""]
+        title = f"{it['title']} {it['year'] or ''}"
+        self.db.x("INSERT INTO fts_items(item_id, title, overview, tags) VALUES(?,?,?,?)",
+                  (item_id, title, it["overview"] or "", " ".join(words)))
+
+    # ------------------------------------------------------------------ cards
+
+    def card(self, it: dict[str, Any], prog: dict[str, Any] | None = None, versions: int = 1) -> dict[str, Any]:
+        art = jload(it["art"], {})
+        v = int(it["updated"] or 0)
+        base = f"items/{it['id']}/art/"
+        if art.get("backdrop"):
+            card, back = base + "backdrop-card.jpg", base + "backdrop.jpg"
+        elif art.get("still"):
+            card, back = base + "still-card.jpg", base + "still.jpg"
+        elif it["kind"] == "photo":
+            card = back = f"items/{it['id']}/photo/thumb.webp"
+        else:
+            card = back = None
+        trick = art.get("trick")
+        position = (prog or {}).get("position") or 0
+        dur = it["duration"] or (prog or {}).get("duration") or 0
+        return {
+            "id": it["id"], "kind": it["kind"], "title": it["title"], "year": it["year"],
+            "edition": it["edition"], "duration": it["duration"], "res": res_label(it["width"], it["height"]),
+            "hdr": bool(it["hdr"]), "genres": jload(it["genres"], [])[:3], "tags": jload(it["tags"], [])[:4],
+            "accent": it["accent"], "overview": it["overview"], "overview_src": it["overview_src"],
+            "mood": it["mood"], "maturity": it["maturity"],
+            "card": f"{card}?v={v}" if card else None, "backdrop": f"{back}?v={v}" if back else None,
+            "poster": f"{base}poster.jpg?v={v}" if art.get("poster") else None,
+            "trick": ({"sprite": f"items/{it['id']}/trick/{trick['sprites'][0]}", "cols": trick["cols"],
+                       "rows": trick["rows"], "count": min(trick["count"], trick["cols"] * trick["rows"]),
+                       "w": trick["w"], "h": trick["h"]} if trick and trick.get("sprites") else None),
+            "best_t": it["best_t"], "playable": bool(it["playable"]), "status": it["status"],
+            "progress": round(position / dur, 4) if dur and position else 0,
+            "finished": bool((prog or {}).get("finished")), "versions": versions,
+            "taken": it["taken"], "width": it["width"], "height": it["height"], "added": it["added"],
+        }
+
+    def _progress_map(self, user: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        return {r["item_id"]: r for r in self.db.q("SELECT * FROM progress WHERE user_id=?", (user["id"],))}
+
+    def _items(self, user: dict[str, Any], where: str = "1", args: tuple | list = (), order: str = "added DESC",
+               limit: int = 500) -> list[dict[str, Any]]:
+        lw, la = self._libs_sql(user)
+        return self.db.q(f"SELECT * FROM items WHERE missing=0 AND {lw} AND ({where}) ORDER BY {order} LIMIT ?",
+                         (*la, *args, limit))
+
+    @staticmethod
+    def group(items: list[dict[str, Any]]) -> list[tuple[dict[str, Any], int]]:
+        """One entry per movie: the best playable version, and how many versions there are."""
+        out: list[tuple[dict[str, Any], int]] = []
+        groups: dict[str, list[dict[str, Any]]] = {}
+        order: list[str] = []
+        for it in items:
+            key = it["title_key"] if it["kind"] == "movie" and it["title_key"] else it["id"]
+            if key not in groups:
+                groups[key] = []
+                order.append(key)
+            groups[key].append(it)
+        for key in order:
+            g = groups[key]
+            best = sorted(g, key=lambda x: (-x["playable"], -(x["quality"] or 0), -(x["height"] or 0)))[0]
+            out.append((best, len(g)))
+        return out
+
+    def cards(self, user: dict[str, Any], items: list[dict[str, Any]], prog: dict | None = None,
+              grouped: bool = True) -> list[dict[str, Any]]:
+        prog = prog if prog is not None else self._progress_map(user)
+        pairs = self.group(items) if grouped else [(i, 1) for i in items]
+        return [self.card(it, prog.get(it["id"]), n) for it, n in pairs]
+
+    # ------------------------------------------------------------------ home
+
+    def home(self, user: dict[str, Any]) -> dict[str, Any]:
+        prog = self._progress_map(user)
+        movies = self._items(user, "kind='movie'")
+        videos = self._items(user, "kind='video'", order="COALESCE(taken, added) DESC", limit=60)
+        rows: list[dict[str, Any]] = []
+
+        cont_ids = [p["item_id"] for p in sorted(prog.values(), key=lambda p: -(p["updated"] or 0))
+                    if not p["finished"] and p["position"] > 30 and p["duration"]
+                    and p["position"] < 0.95 * p["duration"]]
+        cont = [self.db.one("SELECT * FROM items WHERE id=? AND missing=0", (i,)) for i in cont_ids[:20]]
+        cont = [c for c in cont if c and self.can_see(user, c["id"])]
+        if cont:
+            rows.append({"id": "continue", "title": "Continue watching", "items": self.cards(user, cont, prog, False)})
+
+        ml = self.db.q("SELECT i.* FROM mylist m JOIN items i ON i.id=m.item_id WHERE m.user_id=? AND i.missing=0 "
+                       "ORDER BY m.added DESC", (user["id"],))
+        ml = [m for m in ml if self.can_see(user, m["id"])]
+        if ml:
+            rows.append({"id": "mylist", "title": "My list", "items": self.cards(user, ml, prog)})
+
+        if movies:
+            rows.append({"id": "new", "title": "New on Surflex", "items": self.cards(user, movies[:24], prog)})
+
+        picks = self.for_you(user, movies, prog)
+        if picks:
+            rows.append({"id": "picks", "title": f"Picked for {(user.get('name') or 'you').split(' ')[0]}",
+                         "items": self.cards(user, picks, prog)})
+
+        because = self.because(user, prog)
+        if because:
+            rows.append(because)
+
+        if videos:
+            rows.append({"id": "home-videos", "title": "Home videos", "items": self.cards(user, videos, prog, False)})
+
+        counts: dict[str, int] = {}
+        for it, _ in self.group(movies):
+            for g in jload(it["genres"], []):
+                counts[g] = counts.get(g, 0) + 1
+        seed = int(hashlib.sha1(f"{user['id']}{time.strftime('%Y%m%d')}".encode()).hexdigest()[:8], 16)
+        rnd = random.Random(seed)
+        genres = [g for g, n in sorted(counts.items(), key=lambda x: -x[1]) if n >= 2][:5]
+        for g in genres:
+            items = [m for m in movies if g in jload(m["genres"], [])]
+            rnd.shuffle(items)
+            rows.append({"id": f"genre-{g.lower()}", "title": g, "genre": g, "items": self.cards(user, items, prog)})
+
+        quick = [m for m in movies if m["duration"] and m["duration"] < 100 * 60]
+        if len(self.group(quick)) >= 3:
+            rows.append({"id": "quick", "title": "Under 100 minutes", "items": self.cards(user, quick, prog)})
+
+        photos = self._items(user, "kind='photo'", order="COALESCE(taken, added) DESC", limit=30)
+        if photos:
+            rows.append({"id": "photos", "title": "Recent photos", "kind": "photo",
+                         "items": self.cards(user, photos, prog, False)})
+
+        return {"hero": self.hero(user, movies or videos, prog, rnd), "rows": rows}
+
+    def hero(self, user, items, prog, rnd) -> dict[str, Any] | None:
+        pool = [it for it, _ in self.group(items) if it["playable"] and (jload(it["art"], {}).get("still")
+                                                                        or jload(it["art"], {}).get("backdrop"))]
+        if not pool:
+            return None
+        fresh = [it for it in pool if not (prog.get(it["id"]) or {}).get("finished")] or pool
+        fresh.sort(key=lambda x: -(x["added"] or 0))
+        pick = rnd.choice(fresh[:6])
+        return self.card(pick, prog.get(pick["id"]))
+
+    def _vec(self, it: dict[str, Any]) -> np.ndarray | None:
+        return from_blob(it.get("emb"))
+
+    def for_you(self, user, movies, prog) -> list[dict[str, Any]]:
+        liked = {r["item_id"]: r["value"] for r in self.db.q("SELECT item_id, value FROM ratings WHERE user_id=?",
+                                                             (user["id"],))}
+        watched = {i for i, p in prog.items() if p["finished"] or (p["duration"] and p["position"] > 0.2 * p["duration"])}
+        pos = [i for i in watched if liked.get(i, 0) >= 0] + [i for i, v in liked.items() if v > 0]
+        neg = [i for i, v in liked.items() if v < 0]
+        vecs = {m["id"]: self._vec(m) for m in movies}
+        if not pos:
+            return []
+        P = [vecs[i] if i in vecs else self._vec(self.db.one("SELECT emb FROM items WHERE id=?", (i,)) or {}) for i in pos]
+        P = [p for p in P if p is not None]
+        if not P:
+            return []
+        taste = np.mean(P, 0)
+        N = [vecs.get(i) for i in neg if vecs.get(i) is not None]
+        if N:
+            taste = taste - 0.5 * np.mean(N, 0)
+        scored = []
+        for it, _ in self.group(movies):
+            v = vecs.get(it["id"])
+            if v is None or it["id"] in watched or liked.get(it["id"], 0) < 0:
+                continue
+            scored.append((float(v @ taste), it))
+        scored.sort(key=lambda x: -x[0])
+        return [it for _, it in scored[:15]]
+
+    def because(self, user, prog) -> dict[str, Any] | None:
+        recent = sorted((p for p in prog.values() if p["position"] > 120), key=lambda p: -(p["updated"] or 0))
+        for p in recent[:5]:
+            it = self.db.one("SELECT * FROM items WHERE id=? AND kind='movie'", (p["item_id"],))
+            if not it or it["emb"] is None or not self.can_see(user, it["id"]):
+                continue
+            sim = self.similar(user, it, 12)
+            if sim:
+                return {"id": "because", "title": f"Because you watched {it['title']}",
+                        "items": self.cards(user, sim, prog)}
+        return None
+
+    def similar(self, user, it: dict[str, Any], n: int = 12) -> list[dict[str, Any]]:
+        v = self._vec(it)
+        pool = self._items(user, "kind=? AND id<>? AND title_key<>?", (it["kind"], it["id"], it["title_key"] or "-"))
+        genres = set(jload(it["genres"], []))
+        scored = []
+        for other, _ in self.group(pool):
+            s = 0.0
+            ov = self._vec(other)
+            if v is not None and ov is not None:
+                s += float(v @ ov)
+            s += 0.06 * len(genres & set(jload(other["genres"], [])))
+            scored.append((s, other))
+        scored.sort(key=lambda x: -x[0])
+        return [o for _, o in scored[:n]]
+
+    # ------------------------------------------------------------------ browse and details
+
+    def browse(self, user, kind: str, genre: str | None = None, sort: str = "added", q: str | None = None
+               ) -> list[dict[str, Any]]:
+        order = {"added": "added DESC", "title": "sort_title ASC", "year": "COALESCE(year,0) DESC, sort_title",
+                 "taken": "COALESCE(taken, added) DESC", "length": "COALESCE(duration,0) DESC"}.get(sort, "added DESC")
+        items = self._items(user, "kind=?", (kind,), order=order, limit=5000)
+        if genre:
+            items = [i for i in items if genre in jload(i["genres"], [])]
+        return self.cards(user, items, grouped=kind == "movie")
+
+    def genres(self, user) -> list[dict[str, Any]]:
+        counts: dict[str, int] = {}
+        for it, _ in self.group(self._items(user, "kind='movie'", limit=5000)):
+            for g in jload(it["genres"], []):
+                counts[g] = counts.get(g, 0) + 1
+        return [{"name": g, "count": n} for g, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
+
+    def detail(self, user: dict[str, Any], item_id: str) -> dict[str, Any]:
+        it = self.get(user, item_id)
+        prog = self._progress_map(user)
+        out = self.card(it, prog.get(it["id"]))
+        p = prog.get(it["id"]) or {}
+        versions = []
+        if it["kind"] == "movie" and it["title_key"]:
+            for v in self.db.q("SELECT * FROM items WHERE title_key=? AND missing=0 ORDER BY quality DESC", (it["title_key"],)):
+                if self.can_see(user, v["id"]):
+                    versions.append({"id": v["id"], "edition": v["edition"] or "Original",
+                                     "res": res_label(v["width"], v["height"]), "size": v["size"],
+                                     "playable": bool(v["playable"]), "current": v["id"] == it["id"],
+                                     "vcodec": v["vcodec"]})
+        frames = self.db.q("SELECT t, file, score FROM frames WHERE item_id=? AND score > -1 ORDER BY score DESC LIMIT 18",
+                           (it["id"],))
+        scenes = sorted(_spread(frames, (it["duration"] or 0) / 30, 10), key=lambda f: f["t"])
+        stages = jload(it["stages"], {})
+        jobs = self.db.q("SELECT stage, state, progress, note, error FROM jobs WHERE item_id=? ORDER BY id", (it["id"],))
+        rating = self.db.val("SELECT value FROM ratings WHERE user_id=? AND item_id=?", (user["id"], it["id"]), 0)
+        out.update({
+            "path_name": it["rel"], "size": it["size"], "vcodec": it["vcodec"],
+            "audio": jload(it["audio"], []), "subs": jload(it["subs"], []),
+            "people": jload(it["people"], []), "keywords": jload(it["keywords"], []),
+            "versions": versions, "position": p.get("position") or 0, "in_list": bool(self.db.val(
+                "SELECT 1 FROM mylist WHERE user_id=? AND item_id=?", (user["id"], it["id"]))),
+            "rating": rating, "error": it["error"],
+            "scenes": [{"t": f["t"], "thumb": f"items/{it['id']}/frames/{f['file']}"} for f in scenes],
+            "tmdb": jload(it["tmdb"], None), "locked": jload(it["locked"], []),
+            "camera": (stages.get("photo") or {}).get("camera", ""),
+            "pipeline": [{"stage": s, "label": LABELS.get(s, s),
+                          **(next((j for j in reversed(jobs) if j["stage"] == s), {"state": "waiting"}))}
+                         for s in stages_for(it["kind"])],
+            "similar": self.cards(user, self.similar(user, it, 12), prog) if it["kind"] != "photo" else [],
+        })
+        return out
+
+    # ------------------------------------------------------------------ search
+
+    def _fts_query(self, q: str) -> str:
+        words = re.findall(r"\w+", q.lower())[:8]
+        return " ".join(f'"{w}"*' for w in words)
+
+    def search(self, user: dict[str, Any], q: str, item_id: str | None = None) -> dict[str, Any]:
+        q = (q or "").strip()
+        out: dict[str, Any] = {"q": q, "titles": [], "lines": [], "scenes": [], "photos": []}
+        if not q:
+            return out
+        allowed = set(self.libraries_for(user))
+        prog = self._progress_map(user)
+        fq = self._fts_query(q)
+        if not fq:
+            return out
+        if not item_id:
+            ids = [r["item_id"] for r in self.db.q(
+                "SELECT item_id FROM fts_items WHERE fts_items MATCH ? ORDER BY bm25(fts_items, 0, 6, 1, 2) LIMIT 80", (fq,))]
+            items = [self.db.one("SELECT * FROM items WHERE id=? AND missing=0", (i,)) for i in ids]
+            items = [i for i in items if i and i["library_id"] in allowed]
+            out["titles"] = self.cards(user, [i for i in items if i["kind"] != "photo"], prog)
+            out["photos"] = self.cards(user, [i for i in items if i["kind"] == "photo"], prog, False)[:40]
+        # spoken lines: match the words in order when the query has several
+        words = re.findall(r"\w+", q.lower())[:8]
+        line_q = f'"{" ".join(words)}"' if len(words) > 1 else fq
+        rows = self.db.q("SELECT item_id, t, text FROM fts_lines WHERE fts_lines MATCH ? "
+                         + ("AND item_id=? " if item_id else "") + "ORDER BY rank LIMIT 200",
+                         (line_q, item_id) if item_id else (line_q,))
+        by_item: dict[str, list] = {}
+        for r in rows:
+            by_item.setdefault(r["item_id"], []).append(r)
+        for iid, hits in list(by_item.items())[:12]:
+            it = self.db.one("SELECT * FROM items WHERE id=? AND missing=0", (iid,))
+            if not it or it["library_id"] not in allowed:
+                continue
+            out["lines"].append({"item": self.card(it, prog.get(iid)),
+                                 "hits": [{"t": h["t"], "text": h["text"]} for h in sorted(hits, key=lambda h: h["t"])[:6]]})
+        out["scenes"] = self.scene_search(user, q, item_id)
+        if not item_id and self.vision.enabled and len(q) > 2:
+            out["photos"] = _merge_photos(out["photos"], self.photo_search(user, q, prog))
+        return out
+
+    def _frame_matrix(self) -> tuple[np.ndarray, list[tuple[str, float, str]]]:
+        stamp = self.db.val("SELECT COUNT(*) || ':' || COALESCE(MAX(updated),0) FROM items WHERE emb IS NOT NULL", default="0")
+        with self._vec_lock:
+            if self._frames and self._frames[0] == stamp:
+                return self._frames[1], self._frames[2]
+            rows = self.db.q("SELECT f.item_id, f.t, f.file, f.emb FROM frames f JOIN items i ON i.id=f.item_id "
+                             "WHERE f.emb IS NOT NULL AND f.score > -1 AND i.missing=0")
+            meta = [(r["item_id"], r["t"], r["file"]) for r in rows]
+            M = np.stack([from_blob(r["emb"]) for r in rows]) if rows else np.zeros((0, 512), np.float32)
+            self._frames = (stamp, M, meta)
+            return M, meta
+
+    def scene_search(self, user, q: str, item_id: str | None = None, n: int = 24) -> list[dict[str, Any]]:
+        if not self.vision.enabled or len(q) < 3:
+            return []
+        try:
+            M, meta = self._frame_matrix()
+            if not len(M):
+                return []
+            t = self.vision.texts([f"a photo of {q}"])[0]
+        except Exception:
+            return []
+        sims = M @ t
+        allowed = set(self.libraries_for(user))
+        lib_of = {r["id"]: r["library_id"] for r in self.db.q("SELECT id, library_id FROM items")}
+        order = np.argsort(-sims)
+        picked: list[dict[str, Any]] = []
+        last: dict[str, list[float]] = {}
+        for i in order[:2000]:
+            s = float(sims[i])
+            if s < 0.2 or len(picked) >= n:
+                break
+            iid, tt, f = meta[i]
+            if (item_id and iid != item_id) or lib_of.get(iid) not in allowed:
+                continue
+            if any(abs(tt - x) < 45 for x in last.get(iid, [])) or len(last.get(iid, [])) >= 4:
+                continue
+            last.setdefault(iid, []).append(tt)
+            title = self.db.val("SELECT title FROM items WHERE id=?", (iid,), "")
+            picked.append({"item_id": iid, "title": title, "t": tt, "score": round(s, 3),
+                           "thumb": f"items/{iid}/frames/{f}"})
+        return picked
+
+    def photo_search(self, user, q: str, prog) -> list[dict[str, Any]]:
+        try:
+            t = self.vision.texts([f"a photo of {q}"])[0]
+        except Exception:
+            return []
+        items = self._items(user, "kind='photo' AND emb IS NOT NULL", limit=20000)
+        scored = [(float(from_blob(i["emb"]) @ t), i) for i in items]
+        scored = [x for x in scored if x[0] > 0.22]
+        scored.sort(key=lambda x: -x[0])
+        return self.cards(user, [i for _, i in scored[:60]], prog, False)
+
+    # ------------------------------------------------------------------ viewing state
+
+    def save_progress(self, user, item_id: str, position: float, duration: float | None, started: bool) -> dict:
+        it = self.get(user, item_id)
+        dur = duration or it["duration"] or 0
+        finished = 0
+        if dur:
+            left = dur - position
+            finished = 1 if position / dur > 0.95 or (it["kind"] == "movie" and dur > 1800 and left < 240) else 0
+        self.db.x("INSERT INTO progress(user_id, item_id, position, duration, finished, plays, updated) "
+                  "VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id, item_id) DO UPDATE SET position=excluded.position, "
+                  "duration=excluded.duration, finished=MAX(progress.finished * (excluded.position > 30), excluded.finished), "
+                  "plays=progress.plays + ?, updated=excluded.updated",
+                  (user["id"], item_id, position, dur, finished, 1 if started else 0, now(), 1 if started else 0))
+        return {"finished": bool(finished)}
+
+
+def _spread(frames: list[dict[str, Any]], gap: float, n: int) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for f in frames:
+        if all(abs(f["t"] - o["t"]) >= gap for o in out):
+            out.append(f)
+        if len(out) >= n:
+            break
+    return out
+
+
+def _merge_photos(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen = {x["id"] for x in a}
+    return a + [x for x in b if x["id"] not in seen]

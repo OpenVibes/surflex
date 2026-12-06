@@ -1,0 +1,24 @@
+# Surflex server. Settings go in server/.env (copy .env.example).
+name: surflex
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      args:
+        TORCH_INDEX: ${SURFLEX_TORCH_INDEX:-https://download.pytorch.org/whl/cpu}
+    image: surflex-api
+    restart: unless-stopped
+    # Host networking so the server can reach Ollama on 127.0.0.1:11434. It listens on
+    # SURFLEX_BIND:SURFLEX_PORT (0.0.0.0:8830 by default): firewall it to your private network.
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data                                           # database, secret key, downloaded models
+      - ${SURFLEX_CACHE_DIR:-./cache}:/cache                 # streams, stills, subtitles (rebuildable)
+      - ${SURFLEX_UPLOADS_DIR:-./uploads}:/uploads           # files uploaded from the web app
+      - ${SURFLEX_MEDIA:-./media}:/media/library:ro          # your media, read-only
+volumes:
+  data:
