@@ -368,7 +368,10 @@ main { min-height: 100vh; }
 .p-bottom { bottom: 0; --off: 10px; }
 .player.ui .p-top, .player.ui .p-bottom, .player.paused .p-top, .player.paused .p-bottom { opacity: 1; transform: none; }
 .p-title b { font-size: 18px; letter-spacing: -.02em; }
-.p-q { width: auto; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.p-ctrls .icon-btn.p-q { width: auto; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.p-ctrls .icon-btn.p-a { gap: 7px; padding: 0 12px 0 10px; }
+.p-ctrls .p-a .i { width: 20px; height: 20px; }
+@media (max-width: 640px) { .p-a .a-label { display: none; } .p-ctrls .icon-btn.p-a { padding: 0; width: 46px; } }
 .p-next { display: none; }
 .player.near-end .p-next { display: inline-flex; animation: viewIn .3s var(--ease); }
 .p-next .i { width: 17px; height: 17px; }

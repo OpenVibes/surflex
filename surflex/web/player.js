@@ -70,8 +70,9 @@ class Player {
           <span class="grow"></span>
           ${p.next ? `<button class="btn sm ghost p-next" data-act="next" title="Next episode (N)">Next episode ${icon("fwd10")}</button>` : ""}
           <button class="icon-btn p-q hidden" data-act="quality" aria-label="Quality" title="Quality"><span class="q-label">Auto</span></button>
+          <button class="icon-btn p-q p-a hidden" data-act="audio" aria-label="Audio language" title="Audio language (A)">${icon("lang")}<span class="a-label"></span></button>
           <button class="icon-btn" data-act="speed" aria-label="Speed" title="Speed">${icon("speed")}</button>
-          <button class="icon-btn" data-act="tracks" aria-label="Audio and subtitles" title="Audio and subtitles (C)">${icon("cc")}</button>
+          <button class="icon-btn" data-act="tracks" aria-label="Subtitles" title="Subtitles (C)">${icon("cc")}</button>
           <button class="icon-btn hide-sm" data-act="pip" aria-label="Picture in picture" title="Picture in picture">${icon("pip")}</button>
           <button class="icon-btn" data-act="full" aria-label="Full screen" title="Full screen (F)">${icon("full")}</button>
         </div>
@@ -93,31 +94,59 @@ class Player {
   async load(start) {
     const v = this.v, p = this.p;
     this.startAt = start;
-    if (v.canPlayType("application/vnd.apple.mpegurl")) {
-      this.native = true;
-      v.src = p.hls;
-      v.addEventListener("loadedmetadata", () => { if (start > 1) v.currentTime = start; this.setupAudio(); }, { once: true });
-    } else {
-      const Hls = await loadHls();
-      if (!Hls || !Hls.isSupported()) { this.fail("This browser can't play streaming video. Try Safari, Chrome or the Surflex Mac app."); return; }
-      // startLevel -1 picks the first version from a bandwidth estimate, then hls.js keeps adjusting to the
-      // network, stepping down to the low-speed versions when it slows and back up when it recovers.
-      this.hls = new Hls({ startPosition: start > 1 ? start : -1, maxBufferLength: 40, maxMaxBufferLength: 120, enableWorker: true,
-        startLevel: -1, abrEwmaDefaultEstimate: 3_000_000, capLevelToPlayerSize: true });
-      this.hls.on(Hls.Events.MANIFEST_PARSED, () => this.setupQuality());
-      this.hls.on(Hls.Events.LEVEL_SWITCHED, () => this.showQuality());
-      this.hls.on(Hls.Events.ERROR, (_, data) => {
-        if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recovered) { this.recovered = true; this.hls.recoverMediaError(); return; }
-        if (data.details === "manifestParsingError" || data.details === "manifestLoadError") return this.fail("The stream couldn't be loaded. The link may have expired: reopen the title.");
-        if (/hvc|hev/i.test(p.codec || "") && !(p.versions || []).length) return this.fail("This video is HEVC (H.265) and this browser can't decode it. Open it in Safari or the Surflex Mac app, or ask an admin to set SURFLEX_HEVC=h264.");
-        this.fail("Playback stopped: " + (data.details || "unknown error"));
-      });
-      this.hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.setupAudio());
-      this.hls.loadSource(p.hls);
-      this.hls.attachMedia(v);
+    // hls.js wherever the browser has Media Source, so there's a Quality menu and audio tracks everywhere (Chrome
+    // now also plays HLS natively, but then there's no quality choice and no audio tracks). The browser's own
+    // HLS is the fallback: iPhones, and files hls.js can't decode here (HEVC with no H.264 versions yet).
+    const canNative = !!v.canPlayType("application/vnd.apple.mpegurl");
+    const Hls = await loadHls();
+    if (!Hls || !Hls.isSupported()) {
+      if (canNative) return this.playNative(start);
+      this.fail("This browser can't play streaming video. Try Safari, Chrome or the Surflex Mac app.");
+      return;
+    }
+    // startLevel -1 picks the first version from a bandwidth estimate, then hls.js keeps adjusting to the
+    // network, stepping down to the low-speed versions when it slows and back up when it recovers.
+    this.hls = new Hls({ startPosition: start > 1 ? start : -1, maxBufferLength: 40, maxMaxBufferLength: 120, enableWorker: true,
+      startLevel: -1, abrEwmaDefaultEstimate: 3_000_000, capLevelToPlayerSize: true });
+    this.hls.on(Hls.Events.MANIFEST_PARSED, () => this.setupQuality());
+    this.hls.on(Hls.Events.LEVEL_SWITCHED, () => this.showQuality());
+    this.hls.on(Hls.Events.ERROR, (_, data) => {
+      if (!data.fatal) return;
+      const codecs = data.details === "manifestIncompatibleCodecsError" || data.details === "bufferAddCodecError" || data.details === "bufferIncompatibleCodecsError";
+      if (canNative && (codecs || (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.recovered))) {
+        const at = v.currentTime > 1 ? v.currentTime : start;
+        this.hls.destroy(); this.hls = null;
+        $(".p-q:not(.p-a)", this.root).classList.add("hidden");
+        return this.playNative(at);
+      }
+      if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !this.recovered) { this.recovered = true; this.hls.recoverMediaError(); return; }
+      if (data.details === "manifestParsingError" || data.details === "manifestLoadError") return this.fail("The stream couldn't be loaded. The link may have expired: reopen the title.");
+      if (/hvc|hev/i.test(p.codec || "") && !(p.versions || []).length) return this.fail("This video is HEVC (H.265) and this browser can't decode it. Open it in Safari or the Surflex Mac app, or ask an admin to set SURFLEX_HEVC=h264.");
+      this.fail("Playback stopped: " + (data.details || "unknown error"));
+    });
+    this.hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => this.setupAudio());
+    this.hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => this.showAudio());
+    this.hls.loadSource(p.hls);
+    this.hls.attachMedia(v);
+    // Safari: Media Source can't be sent to AirPlay, but an HLS alternative can
+    if (canNative && window.WebKitPlaybackTargetAvailabilityEvent) {
+      v.disableRemotePlayback = false;
+      v.append(el(`<source type="application/x-mpegURL" src="${esc(p.hls)}">`));
     }
     if (start > 30) this.notice(`Resuming at ${clock(start)}`, "Start over", () => this.seek(0));
+    v.play().catch(() => this.root.classList.add("paused"));
+  }
+
+  playNative(start) {
+    const v = this.v;
+    this.native = true;
+    this.audioDone = false;
+    v.querySelector("source")?.remove();
+    v.removeAttribute("src");
+    v.src = this.p.hls;
+    v.addEventListener("loadedmetadata", () => { if (start > 1) v.currentTime = start; this.setupAudio(); }, { once: true });
+    v.audioTracks?.addEventListener?.("addtrack", () => { this.audioDone = false; this.setupAudio(); });
+    v.audioTracks?.addEventListener?.("change", () => this.showAudio());
     v.play().catch(() => this.root.classList.add("paused"));
   }
 
@@ -170,10 +199,10 @@ class Player {
   // ------------------------------------------------------------------ tracks
 
   audioTracks() {
-    if (this.hls) return this.hls.audioTracks.map((t, i) => ({ i, label: t.name || t.lang || `Track ${i + 1}`, on: i === this.hls.audioTrack }));
+    if (this.hls) return this.hls.audioTracks.map((t, i) => ({ i, label: t.name || t.lang || `Track ${i + 1}`, lang: t.lang || "", on: i === this.hls.audioTrack }));
     const at = this.v.audioTracks;
     if (!at) return [];
-    return [...at].map((t, i) => ({ i, label: t.label || t.language || `Track ${i + 1}`, on: t.enabled }));
+    return [...at].map((t, i) => ({ i, label: t.label || t.language || `Track ${i + 1}`, lang: t.language || "", on: t.enabled }));
   }
 
   setAudio(i) {
@@ -181,6 +210,26 @@ class Player {
     else if (this.v.audioTracks) [...this.v.audioTracks].forEach((t, k) => { t.enabled = k === i; });
     const label = this.audioTracks()[i]?.label;
     if (label) savePrefs({ audio: label.split(" ")[0] });
+    this.showAudio();
+  }
+
+  showAudio() {
+    const b = $(".p-a", this.root);
+    if (!b) return;
+    const tracks = this.audioTracks();
+    b.classList.toggle("hidden", tracks.length < 2);
+    const cur = tracks.find((t) => t.on) || tracks[0];
+    const word = cur ? cur.label.split(/[ (·,]/)[0] : "";
+    $(".a-label", b).textContent = word.length <= 10 ? word : (cur.lang || word).slice(0, 3).toUpperCase();
+  }
+
+  cycleAudio() {
+    const tracks = this.audioTracks();
+    if (tracks.length < 2) return toast("This one has a single audio track");
+    const cur = tracks.findIndex((t) => t.on);
+    const next = tracks[(cur + 1) % tracks.length];
+    this.setAudio(next.i);
+    toast(`Audio: ${next.label}`);
   }
 
   setupAudio() {
@@ -191,6 +240,7 @@ class Player {
     this.audioDone = true;
     const k = tracks.findIndex((t) => want && t.label.startsWith(want));
     if (k >= 0 && !tracks[k].on) this.setAudio(k);
+    this.showAudio();
   }
 
   async loadSubs() {
@@ -232,10 +282,10 @@ class Player {
     } else if (kind === "speed") {
       const r = this.v.playbackRate;
       pn.innerHTML = `<h4>Speed</h4>` + [0.75, 1, 1.25, 1.5, 2].map((s) => `<button class="${s === r ? "on" : ""}" data-speed="${s}">${icon("check")} ${s === 1 ? "Normal" : s + "×"}</button>`).join("");
+    } else if (kind === "audio") {
+      pn.innerHTML = `<h4>Audio</h4>` + this.audioTracks().map((a) => `<button class="${a.on ? "on" : ""}" data-aud="${a.i}">${icon("check")} ${esc(a.label)}</button>`).join("");
     } else {
-      const aud = this.audioTracks();
-      pn.innerHTML = (aud.length > 1 ? `<h4>Audio</h4>` + aud.map((a) => `<button class="${a.on ? "on" : ""}" data-aud="${a.i}">${icon("check")} ${esc(a.label)}</button>`).join("") : "")
-        + `<h4>Subtitles</h4><button class="${this.subIndex < 0 ? "on" : ""}" data-sub="-1">${icon("check")} Off</button>`
+      pn.innerHTML = `<h4>Subtitles</h4><button class="${this.subIndex < 0 ? "on" : ""}" data-sub="-1">${icon("check")} Off</button>`
         + (this.p.subs || []).map((s, i) => `<button class="${i === this.subIndex ? "on" : ""}" data-sub="${i}">${icon("check")} ${esc(s.label)}${s.forced ? " (forced)" : ""}${s.sdh ? " (SDH)" : ""}</button>`).join("")
         + (!(this.p.subs || []).length ? `<p class="muted" style="padding:4px 10px;margin:0;font-size:13px">None yet. Surflex writes subtitles with speech recognition when a file has none.</p>` : "");
     }
@@ -328,14 +378,15 @@ class Player {
         if (pn.classList.contains("open")) { pn.classList.remove("open"); return; }
         return toggle();
       }
-      if (a !== "tracks" && a !== "speed" && a !== "quality") pn.classList.remove("open");
+      const panels = ["tracks", "speed", "quality", "audio"];
+      if (!panels.includes(a)) pn.classList.remove("open");
       if (a === "play") toggle();
       if (a === "back") this.seek(v.currentTime - 10);
       if (a === "fwd") this.seek(v.currentTime + 10);
       if (a === "mute") v.muted = !v.muted;
       if (a === "full") this.fullscreen();
       if (a === "pip") v.requestPictureInPicture?.().catch(() => {});
-      if (a === "tracks" || a === "speed" || a === "quality") this.panel(a);
+      if (panels.includes(a)) this.panel(a);
       if (a === "next") this.playNext();
       if (a === "close") this.close();
     });
@@ -348,7 +399,7 @@ class Player {
         j: () => this.seek(v.currentTime - 10), l: () => this.seek(v.currentTime + 10),
         arrowleft: () => this.seek(v.currentTime - 5), arrowright: () => this.seek(v.currentTime + 5),
         arrowup: () => { v.volume = Math.min(1, v.volume + 0.1); v.muted = false; }, arrowdown: () => { v.volume = Math.max(0, v.volume - 0.1); },
-        c: () => this.cycleSubs(), n: () => this.p.next && this.playNext(), escape: () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) this.close(); },
+        c: () => this.cycleSubs(), a: () => this.cycleAudio(), n: () => this.p.next && this.playNext(), escape: () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) this.close(); },
       };
       if (/^[0-9]$/.test(k)) { this.seek((D() * +k) / 10); e.preventDefault(); wake(); return; }
       if (map[k]) { e.preventDefault(); map[k](); wake(); }
