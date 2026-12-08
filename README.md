@@ -5,7 +5,7 @@
 <p align="center"><b>Your own streaming service.</b> Movies, shows, home videos and photos, streamed from a computer you own,<br>
 with local AI that works out what's in every file.</p>
 
-<p align="center"><a href="https://openvibes.github.io/surflex/"><b>Website</b></a> · <a href="#run-it">Run it</a> · <a href="#what-it-does">Features</a> · <a href="#gpu">GPU</a> · <a href="#settings">Settings</a> · <a href="#mac-app">Mac app</a></p>
+<p align="center"><a href="https://openvibes.github.io/surflex/"><b>Website</b></a> · <a href="#run-it">Run it</a> · <a href="#what-it-does">Features</a> · <a href="#gpu">GPU</a> · <a href="#settings">Settings</a> · <a href="#mac-app">Mac app</a> · <a href="#phone-apps">Phone apps</a></p>
 
 ![The Surflex home screen](site/assets/shots/home.webp)
 
@@ -157,6 +157,12 @@ docker exec -it surflex-api-1 surflex reset-link --email you@example.com
 Download the DMG from the [latest release](https://github.com/OpenVibes/surflex/releases/latest) (Apple Silicon and Intel, macOS 14 or later), or build it yourself: `macos/build.sh` writes `Surflex.app` and a DMG (needs Xcode's Swift toolchain). The app is a native
 window around the web app, with full-screen video, AirPlay, native HLS (so HEVC plays) and a first-run
 screen for the server address. It's ad-hoc signed: the first time, right-click it and choose Open.
+
+## Phone apps
+
+`mobile/` is a native Flutter app for Android and iPhone: home rows, browse, title and show pages, search
+(titles, spoken lines, scenes) and a player with audio, subtitle and quality menus that decodes HEVC in
+hardware. `mobile/build.sh apk` makes the release APK; see [mobile/README.md](mobile/README.md) for iPhone.
 
 ## Development
 

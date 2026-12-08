@@ -1,0 +1,6 @@
+#include "Generated.xcconfig"
+#include? "Team.xcconfig"
+
+// Xcode 27 lipo can only verify one architecture per call (Flutter 3.44 passes two); simulators here are arm64.
+ARCHS[sdk=iphonesimulator*] = arm64
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64

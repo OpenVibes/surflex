@@ -7,7 +7,7 @@ HOST="${1:-${SURFLEX_HOST:-pc}}"
 DIR="${SURFLEX_DIR:-Desktop/surflex}"
 rsync -az --delete --exclude .git --exclude .venv --exclude __pycache__ --exclude '*.egg-info' --exclude .pytest_cache \
   --exclude server/.env --exclude server/docker-compose.override.yml --exclude server/cache --exclude server/uploads \
-  --exclude macos/.build --exclude macos/dist ./ "$HOST:$DIR/"
+  --exclude macos/.build --exclude macos/dist --exclude mobile ./ "$HOST:$DIR/"
 ssh "$HOST" "cd ~/$DIR/server && docker compose build -q && {
   docker run --rm --network none --entrypoint python surflex-api -m pytest -q -p no:cacheprovider /src/tests > /tmp/surflex-tests.log 2>&1; rc=\$?
   tail -1 /tmp/surflex-tests.log
