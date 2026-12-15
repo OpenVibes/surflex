@@ -168,3 +168,18 @@ $$(".copy").forEach((b) => b.addEventListener("click", async () => {
   b.classList.add("done");
   setTimeout(() => { b.textContent = "Copy"; b.classList.remove("done"); }, 1600);
 }));
+
+// ------------------------------------------------------------------ launch film
+const filmStage = $("#film-stage"), filmVideo = $("#film-video"), filmPlay = $("#film-play"), filmErr = $("#film-err");
+if (filmStage && filmVideo && filmPlay) {
+  const fail = () => { filmStage.classList.remove("playing"); if (filmErr) filmErr.hidden = false; };
+  filmPlay.addEventListener("click", () => {
+    if (filmErr) filmErr.hidden = true;
+    const p = filmVideo.play();
+    if (p && p.catch) p.catch(fail);
+  });
+  filmVideo.addEventListener("play", () => filmStage.classList.add("playing"));
+  filmVideo.addEventListener("ended", () => filmStage.classList.remove("playing"));
+  filmVideo.addEventListener("error", fail);
+  $("source", filmVideo)?.addEventListener("error", fail);
+}

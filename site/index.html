@@ -21,6 +21,7 @@
 <header class="nav">
   <a class="logo" href="#top" aria-label="Surflex home"><img src="assets/icon-256.png" alt="" width="30" height="30"><span>surflex</span></a>
   <nav>
+    <a href="#film">Film</a>
     <a href="#features">Features</a>
     <a href="#streaming">Low-speed streaming</a>
     <a href="#gpu">GPU</a>
@@ -48,6 +49,33 @@
       <div class="frame"><i></i><i></i><i></i></div>
       <img src="assets/shots/home.webp" srcset="assets/shots/home.webp 1440w, assets/shots/home@2x.webp 2160w" sizes="(max-width: 1240px) 94vw, 1180px" alt="The Surflex home screen with rows of movies, a TV show and home videos" width="1440" height="900">
     </figure>
+  </section>
+
+  <!-- ------------------------------------------------------------------ film -->
+  <section id="film" class="film-dark" aria-label="Surflex launch film">
+    <div class="film-in">
+      <div class="head rv">
+        <p class="eyebrow">Launch film</p>
+        <h2>Sixty seconds, lights down.</h2>
+      </div>
+      <figure class="cinema rv" id="film-cinema">
+        <div class="cinema-screen" id="film-stage">
+          <video id="film-video" controls preload="none" playsinline poster="assets/film-poster.jpg" width="1920" height="1080" aria-label="Surflex launch film: sixty-two second music-only product demo">
+            <source src="https://github.com/OpenVibes/surflex/releases/latest/download/Surflex_demo.mp4" type="video/mp4">
+            <a href="https://github.com/OpenVibes/surflex/releases/latest/download/Surflex_demo.mp4">Watch the Surflex launch film (MP4)</a>
+          </video>
+          <button class="cinema-play" id="film-play" type="button" aria-label="Play Surflex launch film">
+            <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M7.5 5.2v13.6a1 1 0 0 0 1.52.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 7.5 5.2Z"/></svg>
+          </button>
+        </div>
+        <div class="cinema-line" aria-hidden="true"><span></span></div>
+        <figcaption class="cinema-cap">
+          <span>62 seconds, music only · Captured from a demo library of generated films.</span>
+          <a href="https://github.com/OpenVibes/surflex/releases/latest/download/Surflex_demo.mp4">Watch MP4 ↗</a>
+        </figcaption>
+        <p class="cinema-err" id="film-err" hidden>Film isn’t online yet — <a href="https://github.com/OpenVibes/surflex/releases/latest/download/Surflex_demo.mp4">open Surflex_demo.mp4 directly</a>.</p>
+      </figure>
+    </div>
   </section>
 
   <!-- ------------------------------------------------------------------ stats -->

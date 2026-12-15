@@ -7,6 +7,8 @@ with local AI that works out what's in every file.</p>
 
 <p align="center"><a href="https://openvibes.github.io/surflex/"><b>Website</b></a> · <a href="#run-it">Run it</a> · <a href="#what-it-does">Features</a> · <a href="#gpu">GPU</a> · <a href="#settings">Settings</a> · <a href="#mac-app">Mac app</a> · <a href="#phone-apps">Phone apps</a></p>
 
+<p align="center"><a href="https://github.com/OpenVibes/surflex/releases/latest/download/Surflex_demo.mp4">Watch the 62-second launch film (MP4)</a></p>
+
 ![The Surflex home screen](site/assets/shots/home.webp)
 
 Surflex runs on your server, finds the films and videos on its drives, gets them ready to stream, and
