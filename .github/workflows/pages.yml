@@ -1,6 +1,6 @@
 name: Deploy site
 
-# Publishes site/ to GitHub Pages (https://openvibes.github.io/surflex/).
+# Publishes site/ to GitHub Pages (https://surflex.servewell.site/).
 on:
   push:
     branches: [main]
