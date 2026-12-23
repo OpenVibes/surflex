@@ -45,6 +45,10 @@ your own machine.
 - Per-library access: open to everyone, to admins, or to people you choose.
 - `sfk_` API keys, full or read-only, with OpenAPI docs at `/api/docs`.
 
+**Agents**
+- An MCP server at `/mcp`: ask your assistant for "a short film I haven't seen" or "where do they talk about
+  the river?" and get a link that opens at that moment. See [Agents](#agents).
+
 **Server**
 - **Upload from any device.** Server → Upload sends files in resumable pieces into any library folder.
 - **Trash.** Deleting a title moves its file and everything Surflex made from it to the trash. Restore it
@@ -103,7 +107,7 @@ CLIP and Whisper then run on CUDA, and the low-speed versions are made with NVDE
 the GPU is missing or its memory is full, the job waits and is retried every two minutes; the title still
 plays meanwhile. Reading, packaging and preview frames stay on the CPU, because they're light.
 
-Measured on a laptop RTX 4060:
+Measured on a laptop GPU:
 
 | Job | CPU | GPU |
 |---|---|---|
@@ -123,6 +127,7 @@ switches and the TMDB key can also be changed on the Server page, which override
 | `SURFLEX_MEDIA_MODE` | `rw` | `ro` mounts it read-only: no deleting or uploading there |
 | `SURFLEX_LIBRARIES` | | Libraries made on first start: `Name=/media/library:auto;…` |
 | `SURFLEX_TRASH_DAYS` | `30` | Days a deleted title can be restored before it's gone for good |
+| `SURFLEX_PUBLIC_URL` | | The address you open Surflex at, for the links agents give you. Empty: the one the agent connected to |
 | `SURFLEX_REGISTRATION` | `closed` | `open` lets anyone who can reach the server sign up |
 | `SURFLEX_ML` | `on` | `off` skips CLIP and Whisper entirely |
 | `SURFLEX_WHISPER_MODEL` | | Whisper model; by default `small` on the CPU, `large-v3-turbo` on a GPU |
@@ -140,6 +145,23 @@ switches and the TMDB key can also be changed on the Server page, which override
 ```bash
 docker exec -it surflex-api-1 surflex reset-link --email you@example.com
 ```
+
+## Agents
+
+Surflex speaks MCP at `/mcp`. Make a key under **Account → API keys** (read-only is enough for searching), then for Claude Code:
+
+```bash
+claude mcp add --transport http surflex http://my-server:8830/mcp --header "Authorization: Bearer sfk_…"
+```
+
+| Tools | |
+|---|---|
+| `search`, `home`, `list_titles`, `list_genres`, `get_title`, `get_show` | Titles, spoken lines, what's on screen, what you're in the middle of. Every answer has a link that opens Surflex there |
+| `set_my_list`, `rate_title`, `set_watched` | Your own list, ratings and history |
+| `edit_title`, `scan_libraries`, `processing_status` | Admins only: correct a title, look for new files, see what's still being prepared |
+
+An agent sees the libraries the key's owner sees, and a read-only key changes nothing. There is no tool for deleting,
+accounts, keys or settings: those stay in the web app.
 
 ## Security notes
 

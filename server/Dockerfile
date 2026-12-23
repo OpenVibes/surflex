@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 RUN pip install --no-cache-dir torch torchvision --index-url "$TORCH_INDEX"
 RUN pip install --no-cache-dir "fastapi>=0.115" "uvicorn[standard]>=0.30" "pydantic>=2.7" "pillow>=10" "pillow-heif>=0.18" \
       "numpy>=1.26" "guessit>=3.8" "segno>=1.6" "open_clip_torch>=2.24" "faster-whisper>=1.0" "pytest>=8" "httpx>=0.27"
+RUN pip install --no-cache-dir "mcp>=1.12,<2"
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY surflex ./surflex

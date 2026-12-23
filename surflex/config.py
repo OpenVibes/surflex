@@ -44,6 +44,7 @@ class Settings:
     workers: bool = True                  # run the processing queue in this process
     session_days: int = 30
     trash_days: int = 30                  # deleted titles stay in the trash this long, then go for good
+    public_url: str = ""                  # the address people open, for links agents hand out; "" = as they connected
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -69,6 +70,7 @@ class Settings:
             workers=_bool(e("SURFLEX_WORKERS"), True),
             session_days=int(e("SURFLEX_SESSION_DAYS", "30") or 30),
             trash_days=max(1, int(e("SURFLEX_TRASH_DAYS", "30") or 30)),
+            public_url=(e("SURFLEX_PUBLIC_URL") or "").strip().rstrip("/"),
         )
         return replace(s, **over) if over else s
 

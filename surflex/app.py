@@ -1,4 +1,4 @@
-"""The Surflex server: REST API (/api/v1), signed media (/m/…), and the web app (/)."""
+"""The Surflex server: REST API (/api/v1), signed media (/m/…), MCP for agents (/mcp), and the web app (/)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.routing import Route
 
 from . import __version__, gpu, media
 from .auth import Auth, MediaSigner
@@ -24,6 +25,7 @@ from .catalog import Catalog
 from .config import Settings
 from .db import DB, Forbidden, Invalid, NotFound, SurflexError, Unauthorized, jdump, jload, now
 from .jobs import Queue
+from .mcp_server import create_mcp
 from .ml import TMDB, Speech, Vision, Writer
 from .pipeline import Pipeline
 from .scanner import Scanner, access_value, new_library_row
@@ -291,7 +293,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             threading.Thread(target=backfill, name="surflex-backfill", daemon=True).start()
             threading.Thread(target=scan_loop, name="surflex-scan", daemon=True).start()
             threading.Thread(target=trash_loop, name="surflex-trash", daemon=True).start()
-        yield
+        async with mcp.session_manager.run():
+            yield
         stop.set()
         queue.shutdown()
 
@@ -1249,6 +1252,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not p.is_file():
             return Response("Not found", status_code=404)
         return FileResponse(p, media_type=MEDIA_TYPES.get(p.suffix), headers={"Cache-Control": "private, max-age=86400"})
+
+    # ------------------------------------------------------------------ agents
+
+    mcp, mcp_door = create_mcp(app, s.public_url)
+    for path in ("/mcp", "/mcp/"):
+        app.router.routes.append(Route(path, endpoint=mcp_door, methods=["GET", "POST", "DELETE"], include_in_schema=False))
 
     # ------------------------------------------------------------------ web app
 

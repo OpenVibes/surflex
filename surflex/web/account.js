@@ -130,7 +130,10 @@ async function keys(body) {
     ${list.map((k) => `<tr><td><b>${esc(k.name)}</b></td><td><code>${esc(k.prefix)}…</code></td><td>${k.scope === "read" ? '<span class="chip">Read</span>' : '<span class="chip coral">Full</span>'}</td>
       <td class="muted">${esc(ago(k.last_used))}</td><td class="acts"><button class="btn sm danger" data-del="${esc(k.id)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="5" class="muted">No keys yet.</td></tr>`}
     </tbody></table></div></div>
-    <div class="panel"><h3>Try it</h3><div class="codebox"><span>curl -H "Authorization: Bearer sfk_…" ${esc(host)}/api/v1/home</span></div></div>`;
+    <div class="panel"><h3>Try it</h3><div class="codebox"><span>curl -H "Authorization: Bearer sfk_…" ${esc(host)}/api/v1/home</span></div></div>
+    <div class="panel"><h3>For agents</h3>
+    <p>Claude Code, Codex and other agents that speak MCP can find films, lines and scenes here, and keep your list. They can't delete anything.</p>
+    <div class="codebox"><span>claude mcp add --transport http surflex ${esc(host)}/mcp --header "Authorization: Bearer sfk_…"</span></div></div>`;
   $("#kf", body).onsubmit = async (e) => {
     e.preventDefault();
     try {
