@@ -375,22 +375,45 @@ async function upload(body) {
   dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("over"); queue([...e.dataTransfer.files]); });
   fi.onchange = () => queue([...fi.files]);
   let chain = Promise.resolve();
-  function queue(files) {
-    for (const f of files) {
+  async function queue(files) {
+    if (!files.length) return;
+    const t = current();
+    const rows = files.map((f) => {
       const row = document.createElement("div");
       row.className = "up-row";
-      row.innerHTML = `<span><b>${esc(f.name)}</b> <small class="muted">${bytes(f.size)}</small></span><div class="meter" style="margin:0"><i style="width:0"></i></div><span class="muted st">Waiting</span>`;
-      ups.append(row);
-      const t = current();
-      $(".st", row).textContent = "Waiting";
+      row.innerHTML = `<span class="nm"><b>${esc(f.name)}</b> <small class="muted">${bytes(f.size)}</small></span><div class="meter" style="margin:0"><i style="width:0"></i></div><span class="muted st">Checking</span>`;
       row.title = `To ${t.label || "Uploads"}`;
-      chain = chain.then(() => send(f, row, t));
-    }
+      ups.append(row);
+      return row;
+    });
+    // Ask once for the whole batch which names the server already has, so those show as skipped straight away.
+    const have = await api("/uploads/check", { method: "POST", body: { files: files.map((f) => ({ name: f.name, size: f.size })) } }).catch(() => []);
+    let skipped = 0;
+    files.forEach((f, i) => {
+      if (have[i]) { skip(f, rows[i], t, have[i]); skipped++; return; }
+      $(".st", rows[i]).textContent = "Waiting";
+      chain = chain.then(() => send(f, rows[i], t));
+    });
+    if (skipped) toast(`${skipped} of ${files.length} skipped: the server already has ${skipped === 1 ? "a file" : "files"} with that name.`);
+    fi.value = "";
   }
-  async function send(f, row, t) {
+  function skip(f, row, t, h) {
+    row.classList.add("skipped");
+    $(".st", row).innerHTML = `<a class="state skipped" href="#/title/${esc(h.item)}" title="Open what's already there">Skipped</a>`;
+    const why = `Already on the server: ${h.title} in ${h.library}${h.same_size ? "" : " (different size)"}`;
+    $(".meter", row).outerHTML = `<small class="muted why">${esc(why)} · <button class="linkbtn" type="button">Upload anyway</button></small>`;
+    $(".linkbtn", row).onclick = () => {
+      row.classList.remove("skipped");
+      $(".why", row).outerHTML = `<div class="meter" style="margin:0"><i style="width:0"></i></div>`;
+      $(".st", row).textContent = "Waiting";
+      chain = chain.then(() => send(f, row, t, true));
+    };
+  }
+  async function send(f, row, t, force = false) {
     const bar = $("i", row), st = $(".st", row);
     try {
-      const u = await api("/uploads", { method: "POST", body: { name: f.name, size: f.size, library: t.library || null, folder: t.folder || "" } });
+      const u = await api("/uploads", { method: "POST", body: { name: f.name, size: f.size, library: t.library || null, folder: t.folder || "", force } });
+      if (u.skipped) { skip(f, row, t, u); return; }  // e.g. the same name twice in one batch
       let off = 0;
       while (off < f.size) {
         const end = Math.min(f.size, off + u.chunk);

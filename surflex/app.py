@@ -139,6 +139,16 @@ class UploadIn(BaseModel):
     size: int = Field(gt=0)
     library: str | None = None   # library id; none = the Uploads library
     folder: str = ""             # a folder inside that library
+    force: bool = False          # upload even if the server already has a file with this name
+
+
+class UploadFileIn(BaseModel):
+    name: str
+    size: int = Field(ge=0)
+
+
+class UploadCheckIn(BaseModel):
+    files: list[UploadFileIn] = Field(max_length=1000)
 
 
 class ModelsIn(BaseModel):
@@ -747,6 +757,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise Invalid("Pick a folder that isn't hidden.")
         return p
 
+    def already_have(name: str, size: int) -> dict[str, Any] | None:
+        """The item the server already has under this file name, if any (any library, case ignored).
+        Photos only count with the same size too: camera names like IMG_0001.JPG repeat."""
+        name = Path(name).name.strip()
+        if not name:
+            return None
+        pat = "%/" + name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = db.q("SELECT i.id, i.path, i.rel, i.kind, i.title, i.year, i.series, i.season, i.episode, i.size, "
+                    "l.name lib FROM items i JOIN libraries l ON l.id=i.library_id "
+                    "WHERE i.missing=0 AND i.path LIKE ? ESCAPE '\\'", (pat,))
+        low = name.lower()
+        hits = [r for r in rows if Path(r["path"]).name.lower() == low and (r["kind"] != "photo" or r["size"] == size)]
+        if not hits:
+            return None
+        r = next((h for h in hits if h["size"] == size), hits[0])
+        if r["kind"] == "episode" and r["series"]:
+            title = f"{r['series']} S{r['season'] or 0:02d}E{r['episode'] or 0:02d}"
+        else:
+            title = f"{r['title']} ({r['year']})" if r["year"] else (r["title"] or name)
+        return {"item": r["id"], "title": title, "kind": r["kind"], "library": r["lib"], "file": r["rel"] or name,
+                "same_size": r["size"] == size}
+
+    @app.post("/api/v1/uploads/check")
+    def upload_check(body: UploadCheckIn, ctx: Ctx = Depends(admin)) -> list[dict[str, Any] | None]:
+        """For each file about to be uploaded: what the server already has under that name, or null."""
+        return [already_have(f.name, f.size) for f in body.files]
+
     @app.get("/api/v1/uploads/targets")
     def upload_targets(ctx: Ctx = Depends(admin)) -> list[dict[str, Any]]:
         """Where an upload can go: each library the server can write to, and its folders one level down."""
@@ -777,6 +814,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         name = Path(body.name).name.strip()
         if not name or name.startswith(".") or not kind_for_ext(name):
             raise Invalid("Only video and photo files can be uploaded.")
+        if not body.force and (have := already_have(name, body.size)):
+            return {"skipped": True, **have}
         lib = upload_lib(body.library)
         if body.library and not lib:
             raise NotFound("No such library.")

@@ -445,6 +445,43 @@ def test_upload_to_a_chosen_folder(env):
         assert done["library"] == "Movies" and (media / "Movies" / "Classics" / "Night.Train.1987.mkv").exists()
 
 
+def test_upload_skips_a_file_name_the_server_already_has(env):
+    s, media = env
+    with TestClient(create_app(s)) as c:
+        h = owner(c)
+        movies = next(t for t in c.get("/api/v1/uploads/targets", headers=h).json() if t["label"] == "Movies")
+        data = b"\0" * 2048
+        up = c.post("/api/v1/uploads", json={"name": "Paper.Lanterns.2003.mkv", "size": len(data),
+                                             "library": movies["library"]}, headers=h).json()
+        assert "skipped" not in up
+        c.put(f"/api/v1/uploads/{up['id']}?offset=0", content=data, headers=h)
+        item = c.post(f"/api/v1/uploads/{up['id']}/complete", headers=h).json()["item"]
+        # the same name (case ignored) is skipped, whatever its size and wherever it was going
+        again = c.post("/api/v1/uploads", json={"name": "paper.lanterns.2003.MKV", "size": 999}, headers=h).json()
+        assert again["skipped"] and again["item"] == item and again["library"] == "Movies"
+        assert not again["same_size"] and "Paper Lanterns" in again["title"]
+        check = c.post("/api/v1/uploads/check", headers=h, json={"files": [
+            {"name": "Paper.Lanterns.2003.mkv", "size": len(data)}, {"name": "Something.Else.mkv", "size": 5},
+            {"name": "Paper_Lanterns_2003.mkv", "size": 5}]}).json()
+        assert check[0]["item"] == item and check[0]["same_size"] and check[1] is None and check[2] is None
+        # force uploads it anyway, next to the first one
+        forced = c.post("/api/v1/uploads", json={"name": "Paper.Lanterns.2003.mkv", "size": len(data),
+                                                 "library": movies["library"], "force": True}, headers=h).json()
+        assert "skipped" not in forced and forced["id"]
+        # photos only count with the same size: camera names repeat
+        pic = media / "Pictures" / "IMG_0001.JPG"
+        pic.parent.mkdir(exist_ok=True)
+        pic.write_bytes(b"\xff\xd8" + b"\0" * 99998)
+        c.post("/api/v1/admin/scan", headers=h)
+        for _ in range(50):
+            if c.post("/api/v1/uploads/check", headers=h, json={"files": [{"name": "IMG_0001.JPG", "size": 100000}]}).json()[0]:
+                break
+            time.sleep(0.1)
+        got = c.post("/api/v1/uploads/check", headers=h, json={"files": [
+            {"name": "IMG_0001.JPG", "size": 100000}, {"name": "IMG_0001.JPG", "size": 4000}]}).json()
+        assert got[0] and got[0]["kind"] == "photo" and got[1] is None
+
+
 @pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg")
 def test_model_switches_and_tmdb_key_from_the_app(env, monkeypatch):
     from surflex import ml
