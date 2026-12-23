@@ -13,7 +13,9 @@ export const raw = (s) => ({ __raw: s ?? "" });
 export function el(markup) {
   const t = document.createElement("template");
   t.innerHTML = markup.trim();
-  return t.content.firstElementChild;
+  // importNode, not t.content directly: a <video> created in the template's inert document never shows its
+  // picture on iPad WebKit (sound and clock run over black), even after it is appended to the page.
+  return document.importNode(t.content, true).firstElementChild;
 }
 
 const P = {
