@@ -45,6 +45,9 @@ class Settings:
     session_days: int = 30
     trash_days: int = 30                  # deleted titles stay in the trash this long, then go for good
     public_url: str = ""                  # the address people open, for links agents hand out; "" = as they connected
+    tz: str = "UTC"                       # time zone for `today`, `yesterday` and `changes`
+    notify_url: str = ""                  # Pingdesk URL; off unless both URL and key are set
+    notify_key: str = ""
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -71,6 +74,9 @@ class Settings:
             session_days=int(e("SURFLEX_SESSION_DAYS", "30") or 30),
             trash_days=max(1, int(e("SURFLEX_TRASH_DAYS", "30") or 30)),
             public_url=(e("SURFLEX_PUBLIC_URL") or "").strip().rstrip("/"),
+            tz=(e("SURFLEX_TZ") or "UTC").strip() or "UTC",
+            notify_url=(e("NOTIFY_URL") or "").strip(),
+            notify_key=(e("NOTIFY_KEY") or "").strip(),
         )
         return replace(s, **over) if over else s
 

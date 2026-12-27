@@ -1,0 +1,3672 @@
+{
+  "saved": 1796169600.0,
+  "ids": {
+    "ada": "90bb4aacd349",
+    "sam": "988580c3f8f1",
+    "paper": "4493a61baa9b",
+    "orchard": "1400c0089798",
+    "secret": "12993e1e7c0a",
+    "ep1": "2de8e4211238",
+    "ep2": "ddc6248f831f",
+    "video": "0432b7fcaecf",
+    "photo": "4d490c48b461",
+    "restored": "4122827d3a3a",
+    "trash": "0fa85b29228f",
+    "movies_lib": "d172c640",
+    "pics_lib": "52f30a26",
+    "priv_lib": "1e630d36",
+    "show": "night harbor"
+  },
+  "rest": {
+    "/home": {
+      "hero": {
+        "id": "4493a61baa9b",
+        "kind": "movie",
+        "title": "Paper Lanterns",
+        "year": 2003,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Drama",
+          "History"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "Lanterns along the water.",
+        "overview_src": "user",
+        "mood": "",
+        "maturity": "",
+        "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+        "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0.2222,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796104800.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      "rows": [
+        {
+          "id": "continue",
+          "title": "Continue watching",
+          "items": [
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "Lanterns along the water.",
+              "overview_src": "user",
+              "mood": "",
+              "maturity": "",
+              "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+              "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0.2222,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796104800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        },
+        {
+          "id": "mylist",
+          "title": "My list",
+          "items": [
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "Lanterns along the water.",
+              "overview_src": "user",
+              "mood": "",
+              "maturity": "",
+              "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+              "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0.2222,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796104800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        },
+        {
+          "id": "new",
+          "title": "New on Surflex",
+          "items": [
+            {
+              "id": "1400c0089798",
+              "kind": "movie",
+              "title": "The Glass Orchard",
+              "year": 2011,
+              "edition": "1080p",
+              "duration": 4800.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Comedy"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796122800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "4122827d3a3a",
+              "kind": "movie",
+              "title": "Harbour Bells",
+              "year": 2008,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Sci-Fi"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "processing",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796110200.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "12993e1e7c0a",
+              "kind": "movie",
+              "title": "Secret Reel",
+              "year": 1999,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Mystery"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796106600.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "Lanterns along the water.",
+              "overview_src": "user",
+              "mood": "",
+              "maturity": "",
+              "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+              "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0.2222,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796104800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        },
+        {
+          "id": "shows",
+          "title": "TV shows",
+          "items": [
+            {
+              "id": "2de8e4211238",
+              "kind": "show",
+              "title": "Night Harbor",
+              "year": null,
+              "edition": "",
+              "duration": null,
+              "res": "",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796126400.0,
+              "series": "Night Harbor",
+              "show": "night harbor",
+              "season": 1,
+              "episode": 2,
+              "disk": 0,
+              "episodes": 2,
+              "seasons": 1,
+              "new_episode": true,
+              "next": {
+                "id": "2de8e4211238",
+                "season": 1,
+                "episode": 1,
+                "title": "Low Tide"
+              }
+            }
+          ]
+        },
+        {
+          "id": "home-videos",
+          "title": "Home videos",
+          "items": [
+            {
+              "id": "0432b7fcaecf",
+              "kind": "video",
+              "title": "8 Nov 2026, 15:00",
+              "year": 2026,
+              "edition": "",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": 1794130200.0,
+              "width": null,
+              "height": null,
+              "added": 1796108400.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        },
+        {
+          "id": "quick",
+          "title": "Under 100 minutes",
+          "items": [
+            {
+              "id": "1400c0089798",
+              "kind": "movie",
+              "title": "The Glass Orchard",
+              "year": 2011,
+              "edition": "1080p",
+              "duration": 4800.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Comedy"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796122800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "4122827d3a3a",
+              "kind": "movie",
+              "title": "Harbour Bells",
+              "year": 2008,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Sci-Fi"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "processing",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796110200.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "12993e1e7c0a",
+              "kind": "movie",
+              "title": "Secret Reel",
+              "year": 1999,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Mystery"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796106600.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "Lanterns along the water.",
+              "overview_src": "user",
+              "mood": "",
+              "maturity": "",
+              "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+              "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0.2222,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796104800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        },
+        {
+          "id": "photos",
+          "title": "Recent photos",
+          "kind": "photo",
+          "items": [
+            {
+              "id": "4d490c48b461",
+              "kind": "photo",
+              "title": "Img 0001",
+              "year": null,
+              "edition": "",
+              "duration": null,
+              "res": "SD",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": "items/4d490c48b461/photo/thumb.webp?v=1796112000",
+              "backdrop": "items/4d490c48b461/photo/thumb.webp?v=1796112000",
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": 800,
+              "height": 600,
+              "added": 1796112000.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        }
+      ]
+    },
+    "/browse?kind=movie": [
+      {
+        "id": "1400c0089798",
+        "kind": "movie",
+        "title": "The Glass Orchard",
+        "year": 2011,
+        "edition": "1080p",
+        "duration": 4800.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Comedy"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796122800.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      {
+        "id": "4122827d3a3a",
+        "kind": "movie",
+        "title": "Harbour Bells",
+        "year": 2008,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Sci-Fi"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "processing",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796110200.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      {
+        "id": "12993e1e7c0a",
+        "kind": "movie",
+        "title": "Secret Reel",
+        "year": 1999,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Mystery"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796106600.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      {
+        "id": "4493a61baa9b",
+        "kind": "movie",
+        "title": "Paper Lanterns",
+        "year": 2003,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Drama",
+          "History"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "Lanterns along the water.",
+        "overview_src": "user",
+        "mood": "",
+        "maturity": "",
+        "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+        "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0.2222,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796104800.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      }
+    ],
+    "/browse?kind=movie&sort=title": [
+      {
+        "id": "1400c0089798",
+        "kind": "movie",
+        "title": "The Glass Orchard",
+        "year": 2011,
+        "edition": "1080p",
+        "duration": 4800.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Comedy"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796122800.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      {
+        "id": "4122827d3a3a",
+        "kind": "movie",
+        "title": "Harbour Bells",
+        "year": 2008,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Sci-Fi"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "processing",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796110200.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      {
+        "id": "4493a61baa9b",
+        "kind": "movie",
+        "title": "Paper Lanterns",
+        "year": 2003,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Drama",
+          "History"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "Lanterns along the water.",
+        "overview_src": "user",
+        "mood": "",
+        "maturity": "",
+        "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+        "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0.2222,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796104800.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      {
+        "id": "12993e1e7c0a",
+        "kind": "movie",
+        "title": "Secret Reel",
+        "year": 1999,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Mystery"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796106600.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      }
+    ],
+    "/browse?kind=show": [
+      {
+        "id": "2de8e4211238",
+        "kind": "show",
+        "title": "Night Harbor",
+        "year": null,
+        "edition": "",
+        "duration": null,
+        "res": "",
+        "hdr": false,
+        "genres": [],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796126400.0,
+        "series": "Night Harbor",
+        "show": "night harbor",
+        "season": 1,
+        "episode": 2,
+        "disk": 0,
+        "episodes": 2,
+        "seasons": 1,
+        "new_episode": true,
+        "next": {
+          "id": "2de8e4211238",
+          "season": 1,
+          "episode": 1,
+          "title": "Low Tide"
+        }
+      }
+    ],
+    "/browse?kind=video": [
+      {
+        "id": "0432b7fcaecf",
+        "kind": "video",
+        "title": "8 Nov 2026, 15:00",
+        "year": 2026,
+        "edition": "",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": 1794130200.0,
+        "width": null,
+        "height": null,
+        "added": 1796108400.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      }
+    ],
+    "/browse?kind=photo": [
+      {
+        "id": "4d490c48b461",
+        "kind": "photo",
+        "title": "Img 0001",
+        "year": null,
+        "edition": "",
+        "duration": null,
+        "res": "SD",
+        "hdr": false,
+        "genres": [],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": "items/4d490c48b461/photo/thumb.webp?v=1796112000",
+        "backdrop": "items/4d490c48b461/photo/thumb.webp?v=1796112000",
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": 800,
+        "height": 600,
+        "added": 1796112000.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      }
+    ],
+    "/shows/night harbor": {
+      "id": "2de8e4211238",
+      "kind": "show",
+      "title": "Night Harbor",
+      "year": null,
+      "edition": "",
+      "duration": null,
+      "res": "",
+      "hdr": false,
+      "genres": [],
+      "tags": [],
+      "accent": null,
+      "overview": "",
+      "overview_src": "",
+      "mood": "",
+      "maturity": "",
+      "card": null,
+      "backdrop": null,
+      "poster": null,
+      "trick": null,
+      "best_t": null,
+      "playable": true,
+      "status": "ready",
+      "progress": 0,
+      "finished": false,
+      "versions": 1,
+      "taken": null,
+      "width": null,
+      "height": null,
+      "added": 1796126400.0,
+      "series": "Night Harbor",
+      "show": "night harbor",
+      "season": 1,
+      "episode": 2,
+      "disk": 0,
+      "episodes": 2,
+      "seasons": 1,
+      "new_episode": true,
+      "next": {
+        "id": "2de8e4211238",
+        "season": 1,
+        "episode": 1,
+        "title": "Low Tide"
+      },
+      "season_list": [
+        {
+          "season": 1,
+          "episodes": [
+            {
+              "id": "2de8e4211238",
+              "kind": "episode",
+              "title": "Low Tide",
+              "year": null,
+              "edition": "",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796104800.0,
+              "series": "Night Harbor",
+              "show": "night harbor",
+              "season": 1,
+              "episode": 1,
+              "disk": 0,
+              "position": 0
+            },
+            {
+              "id": "ddc6248f831f",
+              "kind": "episode",
+              "title": "The Lamp",
+              "year": null,
+              "edition": "",
+              "duration": 3000.0,
+              "res": "",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796126400.0,
+              "series": "Night Harbor",
+              "show": "night harbor",
+              "season": 1,
+              "episode": 2,
+              "disk": 0,
+              "position": 0
+            }
+          ]
+        }
+      ],
+      "trash_days": 30
+    },
+    "/genres": [
+      {
+        "name": "Comedy",
+        "count": 1
+      },
+      {
+        "name": "Drama",
+        "count": 1
+      },
+      {
+        "name": "History",
+        "count": 1
+      },
+      {
+        "name": "Mystery",
+        "count": 1
+      },
+      {
+        "name": "Sci-Fi",
+        "count": 1
+      }
+    ],
+    "/mylist": [
+      {
+        "id": "4493a61baa9b",
+        "kind": "movie",
+        "title": "Paper Lanterns",
+        "year": 2003,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Drama",
+          "History"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "Lanterns along the water.",
+        "overview_src": "user",
+        "mood": "",
+        "maturity": "",
+        "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+        "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0.2222,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796104800.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      }
+    ],
+    "/search?q=lanterns": {
+      "q": "lanterns",
+      "titles": [
+        {
+          "id": "4493a61baa9b",
+          "kind": "movie",
+          "title": "Paper Lanterns",
+          "year": 2003,
+          "edition": "1080p",
+          "duration": 5400.0,
+          "res": "",
+          "hdr": false,
+          "genres": [
+            "Drama",
+            "History"
+          ],
+          "tags": [],
+          "accent": null,
+          "overview": "Lanterns along the water.",
+          "overview_src": "user",
+          "mood": "",
+          "maturity": "",
+          "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+          "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+          "poster": null,
+          "trick": null,
+          "best_t": null,
+          "playable": true,
+          "status": "ready",
+          "progress": 0.2222,
+          "finished": false,
+          "versions": 1,
+          "taken": null,
+          "width": null,
+          "height": null,
+          "added": 1796104800.0,
+          "series": "",
+          "show": null,
+          "season": null,
+          "episode": null,
+          "disk": 0
+        }
+      ],
+      "lines": [
+        {
+          "item": {
+            "id": "4493a61baa9b",
+            "kind": "movie",
+            "title": "Paper Lanterns",
+            "year": 2003,
+            "edition": "1080p",
+            "duration": 5400.0,
+            "res": "",
+            "hdr": false,
+            "genres": [
+              "Drama",
+              "History"
+            ],
+            "tags": [],
+            "accent": null,
+            "overview": "Lanterns along the water.",
+            "overview_src": "user",
+            "mood": "",
+            "maturity": "",
+            "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+            "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+            "poster": null,
+            "trick": null,
+            "best_t": null,
+            "playable": true,
+            "status": "ready",
+            "progress": 0.2222,
+            "finished": false,
+            "versions": 1,
+            "taken": null,
+            "width": null,
+            "height": null,
+            "added": 1796104800.0,
+            "series": "",
+            "show": null,
+            "season": null,
+            "episode": null,
+            "disk": 0
+          },
+          "hits": [
+            {
+              "t": 125.0,
+              "text": "Follow the lanterns down to the river."
+            }
+          ]
+        }
+      ],
+      "scenes": [],
+      "photos": []
+    },
+    "/search?q=river": {
+      "q": "river",
+      "titles": [],
+      "lines": [
+        {
+          "item": {
+            "id": "12993e1e7c0a",
+            "kind": "movie",
+            "title": "Secret Reel",
+            "year": 1999,
+            "edition": "1080p",
+            "duration": 5400.0,
+            "res": "",
+            "hdr": false,
+            "genres": [
+              "Mystery"
+            ],
+            "tags": [],
+            "accent": null,
+            "overview": "",
+            "overview_src": "",
+            "mood": "",
+            "maturity": "",
+            "card": null,
+            "backdrop": null,
+            "poster": null,
+            "trick": null,
+            "best_t": null,
+            "playable": true,
+            "status": "ready",
+            "progress": 0,
+            "finished": false,
+            "versions": 1,
+            "taken": null,
+            "width": null,
+            "height": null,
+            "added": 1796106600.0,
+            "series": "",
+            "show": null,
+            "season": null,
+            "episode": null,
+            "disk": 0
+          },
+          "hits": [
+            {
+              "t": 15.0,
+              "text": "Nobody knows about the river."
+            }
+          ]
+        },
+        {
+          "item": {
+            "id": "4493a61baa9b",
+            "kind": "movie",
+            "title": "Paper Lanterns",
+            "year": 2003,
+            "edition": "1080p",
+            "duration": 5400.0,
+            "res": "",
+            "hdr": false,
+            "genres": [
+              "Drama",
+              "History"
+            ],
+            "tags": [],
+            "accent": null,
+            "overview": "Lanterns along the water.",
+            "overview_src": "user",
+            "mood": "",
+            "maturity": "",
+            "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+            "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+            "poster": null,
+            "trick": null,
+            "best_t": null,
+            "playable": true,
+            "status": "ready",
+            "progress": 0.2222,
+            "finished": false,
+            "versions": 1,
+            "taken": null,
+            "width": null,
+            "height": null,
+            "added": 1796104800.0,
+            "series": "",
+            "show": null,
+            "season": null,
+            "episode": null,
+            "disk": 0
+          },
+          "hits": [
+            {
+              "t": 125.0,
+              "text": "Follow the lanterns down to the river."
+            }
+          ]
+        }
+      ],
+      "scenes": [],
+      "photos": []
+    },
+    "/items/4493a61baa9b": {
+      "id": "4493a61baa9b",
+      "kind": "movie",
+      "title": "Paper Lanterns",
+      "year": 2003,
+      "edition": "1080p",
+      "duration": 5400.0,
+      "res": "",
+      "hdr": false,
+      "genres": [
+        "Drama",
+        "History"
+      ],
+      "tags": [],
+      "accent": null,
+      "overview": "Lanterns along the water.",
+      "overview_src": "user",
+      "mood": "",
+      "maturity": "",
+      "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+      "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+      "poster": null,
+      "trick": null,
+      "best_t": null,
+      "playable": true,
+      "status": "ready",
+      "progress": 0.2222,
+      "finished": false,
+      "versions": [
+        {
+          "id": "4493a61baa9b",
+          "edition": "1080p",
+          "res": "",
+          "size": 307200,
+          "playable": true,
+          "current": true,
+          "vcodec": null
+        }
+      ],
+      "taken": null,
+      "width": null,
+      "height": null,
+      "added": 1796104800.0,
+      "series": "",
+      "show": null,
+      "season": null,
+      "episode": null,
+      "disk": 0,
+      "path_name": "Paper.Lanterns.2003.1080p.mkv",
+      "size": 307200,
+      "vcodec": null,
+      "audio": [],
+      "subs": [],
+      "people": [],
+      "keywords": [],
+      "position": 1200.0,
+      "in_list": true,
+      "rating": 1,
+      "error": null,
+      "scenes": [],
+      "tmdb": null,
+      "locked": [
+        "genres",
+        "overview",
+        "title"
+      ],
+      "camera": "",
+      "pipeline": [
+        {
+          "stage": "probe",
+          "label": "Reading the file",
+          "state": "done",
+          "progress": 1.0,
+          "note": "h264",
+          "error": null
+        },
+        {
+          "stage": "package",
+          "label": "Preparing for streaming",
+          "state": "waiting"
+        },
+        {
+          "stage": "frames",
+          "label": "Taking preview frames",
+          "state": "waiting"
+        },
+        {
+          "stage": "tmdb",
+          "label": "Looking up details",
+          "state": "waiting"
+        },
+        {
+          "stage": "vision",
+          "label": "Looking at the pictures",
+          "state": "waiting"
+        },
+        {
+          "stage": "speech",
+          "label": "Listening for dialogue",
+          "state": "waiting"
+        },
+        {
+          "stage": "summary",
+          "label": "Writing the synopsis",
+          "state": "waiting"
+        },
+        {
+          "stage": "ladder",
+          "label": "Making low-speed versions",
+          "state": "waiting"
+        }
+      ],
+      "similar": [
+        {
+          "id": "1400c0089798",
+          "kind": "movie",
+          "title": "The Glass Orchard",
+          "year": 2011,
+          "edition": "1080p",
+          "duration": 4800.0,
+          "res": "",
+          "hdr": false,
+          "genres": [
+            "Comedy"
+          ],
+          "tags": [],
+          "accent": null,
+          "overview": "",
+          "overview_src": "",
+          "mood": "",
+          "maturity": "",
+          "card": null,
+          "backdrop": null,
+          "poster": null,
+          "trick": null,
+          "best_t": null,
+          "playable": true,
+          "status": "ready",
+          "progress": 0,
+          "finished": false,
+          "versions": 1,
+          "taken": null,
+          "width": null,
+          "height": null,
+          "added": 1796122800.0,
+          "series": "",
+          "show": null,
+          "season": null,
+          "episode": null,
+          "disk": 0
+        },
+        {
+          "id": "4122827d3a3a",
+          "kind": "movie",
+          "title": "Harbour Bells",
+          "year": 2008,
+          "edition": "1080p",
+          "duration": 5400.0,
+          "res": "",
+          "hdr": false,
+          "genres": [
+            "Sci-Fi"
+          ],
+          "tags": [],
+          "accent": null,
+          "overview": "",
+          "overview_src": "",
+          "mood": "",
+          "maturity": "",
+          "card": null,
+          "backdrop": null,
+          "poster": null,
+          "trick": null,
+          "best_t": null,
+          "playable": true,
+          "status": "processing",
+          "progress": 0,
+          "finished": false,
+          "versions": 1,
+          "taken": null,
+          "width": null,
+          "height": null,
+          "added": 1796110200.0,
+          "series": "",
+          "show": null,
+          "season": null,
+          "episode": null,
+          "disk": 0
+        },
+        {
+          "id": "12993e1e7c0a",
+          "kind": "movie",
+          "title": "Secret Reel",
+          "year": 1999,
+          "edition": "1080p",
+          "duration": 5400.0,
+          "res": "",
+          "hdr": false,
+          "genres": [
+            "Mystery"
+          ],
+          "tags": [],
+          "accent": null,
+          "overview": "",
+          "overview_src": "",
+          "mood": "",
+          "maturity": "",
+          "card": null,
+          "backdrop": null,
+          "poster": null,
+          "trick": null,
+          "best_t": null,
+          "playable": true,
+          "status": "ready",
+          "progress": 0,
+          "finished": false,
+          "versions": 1,
+          "taken": null,
+          "width": null,
+          "height": null,
+          "added": 1796106600.0,
+          "series": "",
+          "show": null,
+          "season": null,
+          "episode": null,
+          "disk": 0
+        }
+      ],
+      "storage": {
+        "original": 307200,
+        "streams": 0,
+        "ladder": 0,
+        "pictures": 0,
+        "subtitles": 0,
+        "surflex": 0,
+        "total": 307200,
+        "versions": []
+      },
+      "next_episode": null,
+      "trash_days": 30
+    },
+    "/me/activity": [
+      {
+        "id": 12,
+        "at": 1796121360.0,
+        "user_id": "90bb4aacd349",
+        "action": "deleted for good",
+        "detail": "Dust Road",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 11,
+        "at": 1796121000.0,
+        "user_id": "90bb4aacd349",
+        "action": "moved to the trash",
+        "detail": "Dust Road (1 file)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 10,
+        "at": 1796119560.0,
+        "user_id": "90bb4aacd349",
+        "action": "restored from the trash",
+        "detail": "Harbour Bells",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 9,
+        "at": 1796119200.0,
+        "user_id": "90bb4aacd349",
+        "action": "moved to the trash",
+        "detail": "Harbour Bells (1 file)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 8,
+        "at": 1796117400.0,
+        "user_id": "90bb4aacd349",
+        "action": "moved to the trash",
+        "detail": "Old Ticket (1 file)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 7,
+        "at": 1796115600.0,
+        "user_id": "90bb4aacd349",
+        "action": "edited details",
+        "detail": "Paper Lanterns",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 6,
+        "at": 1796103000.0,
+        "user_id": "90bb4aacd349",
+        "action": "added a library",
+        "detail": "Private (/tmp/surflex-old-jpe0ozrv/media/Private)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 5,
+        "at": 1796103000.0,
+        "user_id": "90bb4aacd349",
+        "action": "added a library",
+        "detail": "Pictures (/tmp/surflex-old-jpe0ozrv/media/Pictures)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 4,
+        "at": 1796103000.0,
+        "user_id": "90bb4aacd349",
+        "action": "added a library",
+        "detail": "Movies (/tmp/surflex-old-jpe0ozrv/media/Movies)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 2,
+        "at": 1796101560.0,
+        "user_id": "90bb4aacd349",
+        "action": "made an invite link",
+        "detail": "sam@example.com as member",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 1,
+        "at": 1796101200.0,
+        "user_id": "90bb4aacd349",
+        "action": "created the account (owner)",
+        "detail": "",
+        "ip": "testclient",
+        "email": "ada@example.com",
+        "name": "Ada"
+      }
+    ],
+    "/admin/activity": [
+      {
+        "id": 12,
+        "at": 1796121360.0,
+        "user_id": "90bb4aacd349",
+        "action": "deleted for good",
+        "detail": "Dust Road",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 11,
+        "at": 1796121000.0,
+        "user_id": "90bb4aacd349",
+        "action": "moved to the trash",
+        "detail": "Dust Road (1 file)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 10,
+        "at": 1796119560.0,
+        "user_id": "90bb4aacd349",
+        "action": "restored from the trash",
+        "detail": "Harbour Bells",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 9,
+        "at": 1796119200.0,
+        "user_id": "90bb4aacd349",
+        "action": "moved to the trash",
+        "detail": "Harbour Bells (1 file)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 8,
+        "at": 1796117400.0,
+        "user_id": "90bb4aacd349",
+        "action": "moved to the trash",
+        "detail": "Old Ticket (1 file)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 7,
+        "at": 1796115600.0,
+        "user_id": "90bb4aacd349",
+        "action": "edited details",
+        "detail": "Paper Lanterns",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 6,
+        "at": 1796103000.0,
+        "user_id": "90bb4aacd349",
+        "action": "added a library",
+        "detail": "Private (/tmp/surflex-old-jpe0ozrv/media/Private)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 5,
+        "at": 1796103000.0,
+        "user_id": "90bb4aacd349",
+        "action": "added a library",
+        "detail": "Pictures (/tmp/surflex-old-jpe0ozrv/media/Pictures)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 4,
+        "at": 1796103000.0,
+        "user_id": "90bb4aacd349",
+        "action": "added a library",
+        "detail": "Movies (/tmp/surflex-old-jpe0ozrv/media/Movies)",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 3,
+        "at": 1796101560.0,
+        "user_id": "988580c3f8f1",
+        "action": "joined from an invite",
+        "detail": "",
+        "ip": "testclient",
+        "email": "sam@example.com",
+        "name": "Sam"
+      },
+      {
+        "id": 2,
+        "at": 1796101560.0,
+        "user_id": "90bb4aacd349",
+        "action": "made an invite link",
+        "detail": "sam@example.com as member",
+        "ip": "",
+        "email": "ada@example.com",
+        "name": "Ada"
+      },
+      {
+        "id": 1,
+        "at": 1796101200.0,
+        "user_id": "90bb4aacd349",
+        "action": "created the account (owner)",
+        "detail": "",
+        "ip": "testclient",
+        "email": "ada@example.com",
+        "name": "Ada"
+      }
+    ],
+    "/admin/trash": {
+      "entries": [
+        {
+          "id": "0fa85b29228f",
+          "kind": "movie",
+          "title": "Old Ticket",
+          "subtitle": "2005",
+          "count": 1,
+          "deleted": 1796117400.0,
+          "purge_at": 1798709400.0,
+          "days_left": 30,
+          "bytes": 307200,
+          "thumb": null,
+          "files": [
+            "Old.Ticket.2005.1080p.mkv"
+          ],
+          "by": "Ada"
+        }
+      ],
+      "count": 1,
+      "bytes": 307200,
+      "days": 30
+    },
+    "/admin/libraries": [
+      {
+        "id": "ae419dd9",
+        "name": "Uploads",
+        "path": "/tmp/surflex-old-jpe0ozrv/uploads",
+        "kind": "auto",
+        "access": "admins",
+        "created": 1796101200.0,
+        "last_scan": null,
+        "scan_note": null,
+        "items": 0,
+        "bytes": null,
+        "scanning": false,
+        "uploads": false,
+        "writable": false
+      },
+      {
+        "id": "d172c640",
+        "name": "Movies",
+        "path": "/tmp/surflex-old-jpe0ozrv/media/Movies",
+        "kind": "auto",
+        "access": "everyone",
+        "created": 1796103000.0,
+        "last_scan": 1796126400.0,
+        "scan_note": "1 new, 0 changed, 0 gone",
+        "items": 6,
+        "bytes": 1843200,
+        "scanning": false,
+        "uploads": false,
+        "writable": false
+      },
+      {
+        "id": "52f30a26",
+        "name": "Pictures",
+        "path": "/tmp/surflex-old-jpe0ozrv/media/Pictures",
+        "kind": "photos",
+        "access": "everyone",
+        "created": 1796103000.0,
+        "last_scan": 1796112000.0,
+        "scan_note": "1 new, 0 changed, 0 gone",
+        "items": 1,
+        "bytes": 9220,
+        "scanning": false,
+        "uploads": false,
+        "writable": false
+      },
+      {
+        "id": "1e630d36",
+        "name": "Private",
+        "path": "/tmp/surflex-old-jpe0ozrv/media/Private",
+        "kind": "movies",
+        "access": "admins",
+        "created": 1796103000.0,
+        "last_scan": 1796106600.0,
+        "scan_note": "1 new, 0 changed, 0 gone",
+        "items": 1,
+        "bytes": 307200,
+        "scanning": false,
+        "uploads": false,
+        "writable": false
+      }
+    ],
+    "/admin/jobs": {
+      "jobs": [
+        {
+          "id": 13,
+          "item_id": "1400c0089798",
+          "stage": "probe",
+          "lane": "media",
+          "state": "done",
+          "progress": 1.0,
+          "note": "h264",
+          "created": 1796122800.0,
+          "started": 1796122801.0,
+          "finished": 1796122805.0,
+          "error": null,
+          "only": 0,
+          "title": "The Glass Orchard",
+          "kind": "movie",
+          "label": "Reading the file"
+        },
+        {
+          "id": 12,
+          "item_id": "4493a61baa9b",
+          "stage": "probe",
+          "lane": "media",
+          "state": "done",
+          "progress": 1.0,
+          "note": "h264",
+          "created": 1796104800.0,
+          "started": 1796104801.0,
+          "finished": 1796104805.0,
+          "error": null,
+          "only": 0,
+          "title": "Paper Lanterns",
+          "kind": "movie",
+          "label": "Reading the file"
+        }
+      ],
+      "counts": {
+        "queued": 0,
+        "running": 0,
+        "waiting": 0,
+        "failed": 0,
+        "done": 2,
+        "skipped": 0
+      },
+      "paused": false
+    }
+  },
+  "sam": {
+    "/home": {
+      "hero": {
+        "id": "4493a61baa9b",
+        "kind": "movie",
+        "title": "Paper Lanterns",
+        "year": 2003,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Drama",
+          "History"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "Lanterns along the water.",
+        "overview_src": "user",
+        "mood": "",
+        "maturity": "",
+        "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+        "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796104800.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      "rows": [
+        {
+          "id": "new",
+          "title": "New on Surflex",
+          "items": [
+            {
+              "id": "1400c0089798",
+              "kind": "movie",
+              "title": "The Glass Orchard",
+              "year": 2011,
+              "edition": "1080p",
+              "duration": 4800.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Comedy"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 1.0,
+              "finished": true,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796122800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "4122827d3a3a",
+              "kind": "movie",
+              "title": "Harbour Bells",
+              "year": 2008,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Sci-Fi"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "processing",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796110200.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "Lanterns along the water.",
+              "overview_src": "user",
+              "mood": "",
+              "maturity": "",
+              "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+              "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796104800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        },
+        {
+          "id": "shows",
+          "title": "TV shows",
+          "items": [
+            {
+              "id": "2de8e4211238",
+              "kind": "show",
+              "title": "Night Harbor",
+              "year": null,
+              "edition": "",
+              "duration": null,
+              "res": "",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796126400.0,
+              "series": "Night Harbor",
+              "show": "night harbor",
+              "season": 1,
+              "episode": 2,
+              "disk": 0,
+              "episodes": 2,
+              "seasons": 1,
+              "new_episode": true,
+              "next": {
+                "id": "2de8e4211238",
+                "season": 1,
+                "episode": 1,
+                "title": "Low Tide"
+              }
+            }
+          ]
+        },
+        {
+          "id": "home-videos",
+          "title": "Home videos",
+          "items": [
+            {
+              "id": "0432b7fcaecf",
+              "kind": "video",
+              "title": "8 Nov 2026, 15:00",
+              "year": 2026,
+              "edition": "",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": 1794130200.0,
+              "width": null,
+              "height": null,
+              "added": 1796108400.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        },
+        {
+          "id": "quick",
+          "title": "Under 100 minutes",
+          "items": [
+            {
+              "id": "1400c0089798",
+              "kind": "movie",
+              "title": "The Glass Orchard",
+              "year": 2011,
+              "edition": "1080p",
+              "duration": 4800.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Comedy"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 1.0,
+              "finished": true,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796122800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "4122827d3a3a",
+              "kind": "movie",
+              "title": "Harbour Bells",
+              "year": 2008,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Sci-Fi"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "processing",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796110200.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            },
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "tags": [],
+              "accent": null,
+              "overview": "Lanterns along the water.",
+              "overview_src": "user",
+              "mood": "",
+              "maturity": "",
+              "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+              "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796104800.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        },
+        {
+          "id": "photos",
+          "title": "Recent photos",
+          "kind": "photo",
+          "items": [
+            {
+              "id": "4d490c48b461",
+              "kind": "photo",
+              "title": "Img 0001",
+              "year": null,
+              "edition": "",
+              "duration": null,
+              "res": "SD",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": "items/4d490c48b461/photo/thumb.webp?v=1796112000",
+              "backdrop": "items/4d490c48b461/photo/thumb.webp?v=1796112000",
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": 800,
+              "height": 600,
+              "added": 1796112000.0,
+              "series": "",
+              "show": null,
+              "season": null,
+              "episode": null,
+              "disk": 0
+            }
+          ]
+        }
+      ]
+    },
+    "/browse?kind=movie": [
+      {
+        "id": "1400c0089798",
+        "kind": "movie",
+        "title": "The Glass Orchard",
+        "year": 2011,
+        "edition": "1080p",
+        "duration": 4800.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Comedy"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 1.0,
+        "finished": true,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796122800.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      {
+        "id": "4122827d3a3a",
+        "kind": "movie",
+        "title": "Harbour Bells",
+        "year": 2008,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Sci-Fi"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "processing",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796110200.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      },
+      {
+        "id": "4493a61baa9b",
+        "kind": "movie",
+        "title": "Paper Lanterns",
+        "year": 2003,
+        "edition": "1080p",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [
+          "Drama",
+          "History"
+        ],
+        "tags": [],
+        "accent": null,
+        "overview": "Lanterns along the water.",
+        "overview_src": "user",
+        "mood": "",
+        "maturity": "",
+        "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+        "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796104800.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      }
+    ],
+    "/browse?kind=show": [
+      {
+        "id": "2de8e4211238",
+        "kind": "show",
+        "title": "Night Harbor",
+        "year": null,
+        "edition": "",
+        "duration": null,
+        "res": "",
+        "hdr": false,
+        "genres": [],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": null,
+        "height": null,
+        "added": 1796126400.0,
+        "series": "Night Harbor",
+        "show": "night harbor",
+        "season": 1,
+        "episode": 2,
+        "disk": 0,
+        "episodes": 2,
+        "seasons": 1,
+        "new_episode": true,
+        "next": {
+          "id": "2de8e4211238",
+          "season": 1,
+          "episode": 1,
+          "title": "Low Tide"
+        }
+      }
+    ],
+    "/browse?kind=video": [
+      {
+        "id": "0432b7fcaecf",
+        "kind": "video",
+        "title": "8 Nov 2026, 15:00",
+        "year": 2026,
+        "edition": "",
+        "duration": 5400.0,
+        "res": "",
+        "hdr": false,
+        "genres": [],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": null,
+        "backdrop": null,
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": 1794130200.0,
+        "width": null,
+        "height": null,
+        "added": 1796108400.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      }
+    ],
+    "/browse?kind=photo": [
+      {
+        "id": "4d490c48b461",
+        "kind": "photo",
+        "title": "Img 0001",
+        "year": null,
+        "edition": "",
+        "duration": null,
+        "res": "SD",
+        "hdr": false,
+        "genres": [],
+        "tags": [],
+        "accent": null,
+        "overview": "",
+        "overview_src": "",
+        "mood": "",
+        "maturity": "",
+        "card": "items/4d490c48b461/photo/thumb.webp?v=1796112000",
+        "backdrop": "items/4d490c48b461/photo/thumb.webp?v=1796112000",
+        "poster": null,
+        "trick": null,
+        "best_t": null,
+        "playable": true,
+        "status": "ready",
+        "progress": 0,
+        "finished": false,
+        "versions": 1,
+        "taken": null,
+        "width": 800,
+        "height": 600,
+        "added": 1796112000.0,
+        "series": "",
+        "show": null,
+        "season": null,
+        "episode": null,
+        "disk": 0
+      }
+    ],
+    "/shows/night harbor": {
+      "id": "2de8e4211238",
+      "kind": "show",
+      "title": "Night Harbor",
+      "year": null,
+      "edition": "",
+      "duration": null,
+      "res": "",
+      "hdr": false,
+      "genres": [],
+      "tags": [],
+      "accent": null,
+      "overview": "",
+      "overview_src": "",
+      "mood": "",
+      "maturity": "",
+      "card": null,
+      "backdrop": null,
+      "poster": null,
+      "trick": null,
+      "best_t": null,
+      "playable": true,
+      "status": "ready",
+      "progress": 0,
+      "finished": false,
+      "versions": 1,
+      "taken": null,
+      "width": null,
+      "height": null,
+      "added": 1796126400.0,
+      "series": "Night Harbor",
+      "show": "night harbor",
+      "season": 1,
+      "episode": 2,
+      "disk": 0,
+      "episodes": 2,
+      "seasons": 1,
+      "new_episode": true,
+      "next": {
+        "id": "2de8e4211238",
+        "season": 1,
+        "episode": 1,
+        "title": "Low Tide"
+      },
+      "season_list": [
+        {
+          "season": 1,
+          "episodes": [
+            {
+              "id": "2de8e4211238",
+              "kind": "episode",
+              "title": "Low Tide",
+              "year": null,
+              "edition": "",
+              "duration": 5400.0,
+              "res": "",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796104800.0,
+              "series": "Night Harbor",
+              "show": "night harbor",
+              "season": 1,
+              "episode": 1,
+              "disk": 0,
+              "position": 0
+            },
+            {
+              "id": "ddc6248f831f",
+              "kind": "episode",
+              "title": "The Lamp",
+              "year": null,
+              "edition": "",
+              "duration": 3000.0,
+              "res": "",
+              "hdr": false,
+              "genres": [],
+              "tags": [],
+              "accent": null,
+              "overview": "",
+              "overview_src": "",
+              "mood": "",
+              "maturity": "",
+              "card": null,
+              "backdrop": null,
+              "poster": null,
+              "trick": null,
+              "best_t": null,
+              "playable": true,
+              "status": "ready",
+              "progress": 0,
+              "finished": false,
+              "versions": 1,
+              "taken": null,
+              "width": null,
+              "height": null,
+              "added": 1796126400.0,
+              "series": "Night Harbor",
+              "show": "night harbor",
+              "season": 1,
+              "episode": 2,
+              "disk": 0,
+              "position": 0
+            }
+          ]
+        }
+      ]
+    },
+    "/genres": [
+      {
+        "name": "Comedy",
+        "count": 1
+      },
+      {
+        "name": "Drama",
+        "count": 1
+      },
+      {
+        "name": "History",
+        "count": 1
+      },
+      {
+        "name": "Sci-Fi",
+        "count": 1
+      }
+    ],
+    "/mylist": [],
+    "/search?q=river": {
+      "q": "river",
+      "titles": [],
+      "lines": [
+        {
+          "item": {
+            "id": "4493a61baa9b",
+            "kind": "movie",
+            "title": "Paper Lanterns",
+            "year": 2003,
+            "edition": "1080p",
+            "duration": 5400.0,
+            "res": "",
+            "hdr": false,
+            "genres": [
+              "Drama",
+              "History"
+            ],
+            "tags": [],
+            "accent": null,
+            "overview": "Lanterns along the water.",
+            "overview_src": "user",
+            "mood": "",
+            "maturity": "",
+            "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+            "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+            "poster": null,
+            "trick": null,
+            "best_t": null,
+            "playable": true,
+            "status": "ready",
+            "progress": 0,
+            "finished": false,
+            "versions": 1,
+            "taken": null,
+            "width": null,
+            "height": null,
+            "added": 1796104800.0,
+            "series": "",
+            "show": null,
+            "season": null,
+            "episode": null,
+            "disk": 0
+          },
+          "hits": [
+            {
+              "t": 125.0,
+              "text": "Follow the lanterns down to the river."
+            }
+          ]
+        }
+      ],
+      "scenes": [],
+      "photos": []
+    },
+    "/items/4493a61baa9b": {
+      "id": "4493a61baa9b",
+      "kind": "movie",
+      "title": "Paper Lanterns",
+      "year": 2003,
+      "edition": "1080p",
+      "duration": 5400.0,
+      "res": "",
+      "hdr": false,
+      "genres": [
+        "Drama",
+        "History"
+      ],
+      "tags": [],
+      "accent": null,
+      "overview": "Lanterns along the water.",
+      "overview_src": "user",
+      "mood": "",
+      "maturity": "",
+      "card": "items/4493a61baa9b/art/still-card.jpg?v=1796115600",
+      "backdrop": "items/4493a61baa9b/art/still.jpg?v=1796115600",
+      "poster": null,
+      "trick": null,
+      "best_t": null,
+      "playable": true,
+      "status": "ready",
+      "progress": 0,
+      "finished": false,
+      "versions": [
+        {
+          "id": "4493a61baa9b",
+          "edition": "1080p",
+          "res": "",
+          "size": 307200,
+          "playable": true,
+          "current": true,
+          "vcodec": null
+        }
+      ],
+      "taken": null,
+      "width": null,
+      "height": null,
+      "added": 1796104800.0,
+      "series": "",
+      "show": null,
+      "season": null,
+      "episode": null,
+      "disk": 0,
+      "size": 307200,
+      "vcodec": null,
+      "audio": [],
+      "subs": [],
+      "people": [],
+      "keywords": [],
+      "position": 0,
+      "in_list": false,
+      "rating": 0,
+      "error": null,
+      "scenes": [],
+      "tmdb": null,
+      "locked": [
+        "genres",
+        "overview",
+        "title"
+      ],
+      "camera": "",
+      "pipeline": [
+        {
+          "stage": "probe",
+          "label": "Reading the file",
+          "state": "done",
+          "progress": 1.0,
+          "note": "h264",
+          "error": null
+        },
+        {
+          "stage": "package",
+          "label": "Preparing for streaming",
+          "state": "waiting"
+        },
+        {
+          "stage": "frames",
+          "label": "Taking preview frames",
+          "state": "waiting"
+        },
+        {
+          "stage": "tmdb",
+          "label": "Looking up details",
+          "state": "waiting"
+        },
+        {
+          "stage": "vision",
+          "label": "Looking at the pictures",
+          "state": "waiting"
+        },
+        {
+          "stage": "speech",
+          "label": "Listening for dialogue",
+          "state": "waiting"
+        },
+        {
+          "stage": "summary",
+          "label": "Writing the synopsis",
+          "state": "waiting"
+        },
+        {
+          "stage": "ladder",
+          "label": "Making low-speed versions",
+          "state": "waiting"
+        }
+      ],
+      "similar": [
+        {
+          "id": "1400c0089798",
+          "kind": "movie",
+          "title": "The Glass Orchard",
+          "year": 2011,
+          "edition": "1080p",
+          "duration": 4800.0,
+          "res": "",
+          "hdr": false,
+          "genres": [
+            "Comedy"
+          ],
+          "tags": [],
+          "accent": null,
+          "overview": "",
+          "overview_src": "",
+          "mood": "",
+          "maturity": "",
+          "card": null,
+          "backdrop": null,
+          "poster": null,
+          "trick": null,
+          "best_t": null,
+          "playable": true,
+          "status": "ready",
+          "progress": 1.0,
+          "finished": true,
+          "versions": 1,
+          "taken": null,
+          "width": null,
+          "height": null,
+          "added": 1796122800.0,
+          "series": "",
+          "show": null,
+          "season": null,
+          "episode": null,
+          "disk": 0
+        },
+        {
+          "id": "4122827d3a3a",
+          "kind": "movie",
+          "title": "Harbour Bells",
+          "year": 2008,
+          "edition": "1080p",
+          "duration": 5400.0,
+          "res": "",
+          "hdr": false,
+          "genres": [
+            "Sci-Fi"
+          ],
+          "tags": [],
+          "accent": null,
+          "overview": "",
+          "overview_src": "",
+          "mood": "",
+          "maturity": "",
+          "card": null,
+          "backdrop": null,
+          "poster": null,
+          "trick": null,
+          "best_t": null,
+          "playable": true,
+          "status": "processing",
+          "progress": 0,
+          "finished": false,
+          "versions": 1,
+          "taken": null,
+          "width": null,
+          "height": null,
+          "added": 1796110200.0,
+          "series": "",
+          "show": null,
+          "season": null,
+          "episode": null,
+          "disk": 0
+        }
+      ],
+      "storage": {
+        "original": 307200,
+        "streams": 0,
+        "ladder": 0,
+        "pictures": 0,
+        "subtitles": 0,
+        "surflex": 0,
+        "total": 307200,
+        "versions": []
+      },
+      "next_episode": null
+    },
+    "/me/activity": [
+      {
+        "id": 3,
+        "at": 1796101560.0,
+        "user_id": "988580c3f8f1",
+        "action": "joined from an invite",
+        "detail": "",
+        "ip": "testclient",
+        "email": "sam@example.com",
+        "name": "Sam"
+      }
+    ]
+  },
+  "mcp": [
+    [
+      "ada",
+      "home",
+      {},
+      [
+        {
+          "row": "Continue watching",
+          "titles": [
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "minutes": 90,
+              "watched_percent": 22,
+              "link": "http://testserver/#/title/4493a61baa9b"
+            }
+          ]
+        },
+        {
+          "row": "My list",
+          "titles": [
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "minutes": 90,
+              "watched_percent": 22,
+              "link": "http://testserver/#/title/4493a61baa9b"
+            }
+          ]
+        },
+        {
+          "row": "New on Surflex",
+          "titles": [
+            {
+              "id": "1400c0089798",
+              "kind": "movie",
+              "title": "The Glass Orchard",
+              "year": 2011,
+              "edition": "1080p",
+              "genres": [
+                "Comedy"
+              ],
+              "minutes": 80,
+              "link": "http://testserver/#/title/1400c0089798"
+            },
+            {
+              "id": "4122827d3a3a",
+              "kind": "movie",
+              "title": "Harbour Bells",
+              "year": 2008,
+              "edition": "1080p",
+              "genres": [
+                "Sci-Fi"
+              ],
+              "minutes": 90,
+              "link": "http://testserver/#/title/4122827d3a3a"
+            },
+            {
+              "id": "12993e1e7c0a",
+              "kind": "movie",
+              "title": "Secret Reel",
+              "year": 1999,
+              "edition": "1080p",
+              "genres": [
+                "Mystery"
+              ],
+              "minutes": 90,
+              "link": "http://testserver/#/title/12993e1e7c0a"
+            },
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "minutes": 90,
+              "watched_percent": 22,
+              "link": "http://testserver/#/title/4493a61baa9b"
+            }
+          ]
+        },
+        {
+          "row": "TV shows",
+          "titles": [
+            {
+              "show": "night harbor",
+              "kind": "show",
+              "title": "Night Harbor",
+              "seasons": 1,
+              "episodes": 2,
+              "up_next": "S1E1 Low Tide",
+              "link": "http://testserver/#/show/night%20harbor"
+            }
+          ]
+        },
+        {
+          "row": "Home videos",
+          "titles": [
+            {
+              "id": "0432b7fcaecf",
+              "kind": "video",
+              "title": "8 Nov 2026, 15:00",
+              "year": 2026,
+              "minutes": 90,
+              "link": "http://testserver/#/title/0432b7fcaecf"
+            }
+          ]
+        },
+        {
+          "row": "Under 100 minutes",
+          "titles": [
+            {
+              "id": "1400c0089798",
+              "kind": "movie",
+              "title": "The Glass Orchard",
+              "year": 2011,
+              "edition": "1080p",
+              "genres": [
+                "Comedy"
+              ],
+              "minutes": 80,
+              "link": "http://testserver/#/title/1400c0089798"
+            },
+            {
+              "id": "4122827d3a3a",
+              "kind": "movie",
+              "title": "Harbour Bells",
+              "year": 2008,
+              "edition": "1080p",
+              "genres": [
+                "Sci-Fi"
+              ],
+              "minutes": 90,
+              "link": "http://testserver/#/title/4122827d3a3a"
+            },
+            {
+              "id": "12993e1e7c0a",
+              "kind": "movie",
+              "title": "Secret Reel",
+              "year": 1999,
+              "edition": "1080p",
+              "genres": [
+                "Mystery"
+              ],
+              "minutes": 90,
+              "link": "http://testserver/#/title/12993e1e7c0a"
+            },
+            {
+              "id": "4493a61baa9b",
+              "kind": "movie",
+              "title": "Paper Lanterns",
+              "year": 2003,
+              "edition": "1080p",
+              "genres": [
+                "Drama",
+                "History"
+              ],
+              "minutes": 90,
+              "watched_percent": 22,
+              "link": "http://testserver/#/title/4493a61baa9b"
+            }
+          ]
+        },
+        {
+          "row": "Recent photos",
+          "titles": [
+            {
+              "id": "4d490c48b461",
+              "kind": "photo",
+              "title": "Img 0001",
+              "quality": "SD",
+              "link": "http://testserver/#/title/4d490c48b461"
+            }
+          ]
+        }
+      ]
+    ],
+    [
+      "ada",
+      "list_titles",
+      {
+        "kind": "movie"
+      },
+      {
+        "total": 4,
+        "titles": [
+          {
+            "id": "1400c0089798",
+            "kind": "movie",
+            "title": "The Glass Orchard",
+            "year": 2011,
+            "edition": "1080p",
+            "genres": [
+              "Comedy"
+            ],
+            "minutes": 80,
+            "link": "http://testserver/#/title/1400c0089798"
+          },
+          {
+            "id": "4122827d3a3a",
+            "kind": "movie",
+            "title": "Harbour Bells",
+            "year": 2008,
+            "edition": "1080p",
+            "genres": [
+              "Sci-Fi"
+            ],
+            "minutes": 90,
+            "link": "http://testserver/#/title/4122827d3a3a"
+          },
+          {
+            "id": "12993e1e7c0a",
+            "kind": "movie",
+            "title": "Secret Reel",
+            "year": 1999,
+            "edition": "1080p",
+            "genres": [
+              "Mystery"
+            ],
+            "minutes": 90,
+            "link": "http://testserver/#/title/12993e1e7c0a"
+          },
+          {
+            "id": "4493a61baa9b",
+            "kind": "movie",
+            "title": "Paper Lanterns",
+            "year": 2003,
+            "edition": "1080p",
+            "genres": [
+              "Drama",
+              "History"
+            ],
+            "minutes": 90,
+            "watched_percent": 22,
+            "about": "Lanterns along the water.",
+            "link": "http://testserver/#/title/4493a61baa9b"
+          }
+        ]
+      }
+    ],
+    [
+      "ada",
+      "list_titles",
+      {
+        "kind": "show"
+      },
+      {
+        "total": 1,
+        "titles": [
+          {
+            "show": "night harbor",
+            "kind": "show",
+            "title": "Night Harbor",
+            "seasons": 1,
+            "episodes": 2,
+            "up_next": "S1E1 Low Tide",
+            "link": "http://testserver/#/show/night%20harbor"
+          }
+        ]
+      }
+    ],
+    [
+      "ada",
+      "list_genres",
+      {},
+      [
+        {
+          "name": "Comedy",
+          "count": 1
+        },
+        {
+          "name": "Drama",
+          "count": 1
+        },
+        {
+          "name": "History",
+          "count": 1
+        },
+        {
+          "name": "Mystery",
+          "count": 1
+        },
+        {
+          "name": "Sci-Fi",
+          "count": 1
+        }
+      ]
+    ],
+    [
+      "ada",
+      "search",
+      {
+        "query": "river"
+      },
+      {
+        "spoken": [
+          {
+            "title": "Secret Reel",
+            "id": "12993e1e7c0a",
+            "lines": [
+              {
+                "text": "Nobody knows about the river.",
+                "at": "0:15",
+                "link": "http://testserver/#/watch/12993e1e7c0a?t=15"
+              }
+            ]
+          },
+          {
+            "title": "Paper Lanterns",
+            "id": "4493a61baa9b",
+            "lines": [
+              {
+                "text": "Follow the lanterns down to the river.",
+                "at": "2:05",
+                "link": "http://testserver/#/watch/4493a61baa9b?t=125"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    [
+      "ada",
+      "get_title",
+      {
+        "id": "4493a61baa9b"
+      },
+      {
+        "id": "4493a61baa9b",
+        "kind": "movie",
+        "title": "Paper Lanterns",
+        "year": 2003,
+        "edition": "1080p",
+        "genres": [
+          "Drama",
+          "History"
+        ],
+        "minutes": 90,
+        "watched_percent": 22,
+        "about": "Lanterns along the water.",
+        "link": "http://testserver/#/title/4493a61baa9b",
+        "stopped_at": {
+          "at": "20:00",
+          "link": "http://testserver/#/watch/4493a61baa9b?t=1200"
+        },
+        "in_my_list": true,
+        "rating": "like",
+        "similar": [
+          {
+            "id": "1400c0089798",
+            "title": "The Glass Orchard",
+            "year": 2011
+          },
+          {
+            "id": "4122827d3a3a",
+            "title": "Harbour Bells",
+            "year": 2008
+          },
+          {
+            "id": "12993e1e7c0a",
+            "title": "Secret Reel",
+            "year": 1999
+          }
+        ]
+      }
+    ],
+    [
+      "ada",
+      "get_show",
+      {
+        "show": "night harbor"
+      },
+      {
+        "show": "night harbor",
+        "kind": "show",
+        "title": "Night Harbor",
+        "seasons": 1,
+        "episodes": 2,
+        "up_next": "S1E1 Low Tide",
+        "link": "http://testserver/#/show/night%20harbor",
+        "season_list": [
+          {
+            "season": 1,
+            "episodes": [
+              {
+                "id": "2de8e4211238",
+                "episode": 1,
+                "title": "Low Tide",
+                "minutes": 90,
+                "link": "http://testserver/#/title/2de8e4211238"
+              },
+              {
+                "id": "ddc6248f831f",
+                "episode": 2,
+                "title": "The Lamp",
+                "minutes": 50,
+                "link": "http://testserver/#/title/ddc6248f831f"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    [
+      "ada",
+      "processing_status",
+      {},
+      {
+        "paused": false,
+        "counts": {
+          "queued": 0,
+          "running": 0,
+          "waiting": 0,
+          "failed": 0,
+          "done": 2,
+          "skipped": 0
+        },
+        "now": []
+      }
+    ],
+    [
+      "sam",
+      "list_titles",
+      {
+        "kind": "movie"
+      },
+      {
+        "total": 3,
+        "titles": [
+          {
+            "id": "1400c0089798",
+            "kind": "movie",
+            "title": "The Glass Orchard",
+            "year": 2011,
+            "edition": "1080p",
+            "genres": [
+              "Comedy"
+            ],
+            "minutes": 80,
+            "watched": true,
+            "link": "http://testserver/#/title/1400c0089798"
+          },
+          {
+            "id": "4122827d3a3a",
+            "kind": "movie",
+            "title": "Harbour Bells",
+            "year": 2008,
+            "edition": "1080p",
+            "genres": [
+              "Sci-Fi"
+            ],
+            "minutes": 90,
+            "link": "http://testserver/#/title/4122827d3a3a"
+          },
+          {
+            "id": "4493a61baa9b",
+            "kind": "movie",
+            "title": "Paper Lanterns",
+            "year": 2003,
+            "edition": "1080p",
+            "genres": [
+              "Drama",
+              "History"
+            ],
+            "minutes": 90,
+            "about": "Lanterns along the water.",
+            "link": "http://testserver/#/title/4493a61baa9b"
+          }
+        ]
+      }
+    ],
+    [
+      "sam",
+      "search",
+      {
+        "query": "river"
+      },
+      {
+        "spoken": [
+          {
+            "title": "Paper Lanterns",
+            "id": "4493a61baa9b",
+            "lines": [
+              {
+                "text": "Follow the lanterns down to the river.",
+                "at": "2:05",
+                "link": "http://testserver/#/watch/4493a61baa9b?t=125"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  ],
+  "tools": {
+    "search": [
+      "limit",
+      "query",
+      "title_id"
+    ],
+    "home": [],
+    "list_titles": [
+      "genre",
+      "kind",
+      "limit",
+      "max_minutes",
+      "offset",
+      "sort",
+      "unwatched"
+    ],
+    "list_genres": [],
+    "get_title": [
+      "id"
+    ],
+    "get_show": [
+      "show"
+    ],
+    "processing_status": [],
+    "set_my_list": [
+      "id",
+      "on"
+    ],
+    "rate_title": [
+      "id",
+      "rating"
+    ],
+    "set_watched": [
+      "id",
+      "watched"
+    ],
+    "edit_title": [
+      "episode",
+      "genres",
+      "id",
+      "kind",
+      "overview",
+      "season",
+      "series",
+      "title",
+      "year"
+    ],
+    "scan_libraries": []
+  }
+}

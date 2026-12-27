@@ -16,7 +16,6 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI
-from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
@@ -24,8 +23,11 @@ from pydantic import Field
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-INSTRUCTIONS = """Surflex is the user's own streaming server: their films, TV shows, home videos and photos.
+from .mcp_from import By, From, RANGE_SENTENCE, Server, To
 
+INSTRUCTIONS = f"""Surflex is the user's own streaming server: their films, TV shows, home videos and photos.
+
+- {RANGE_SENTENCE}
 - To find something, use `search`: it looks at titles, people and genres, at the lines spoken in the films, and at what is
   on screen ("a car at night"). With `title_id` it searches inside one title and gives the moments.
 - `home` has what the user is in the middle of, their list and what fits their taste. `list_titles` browses by kind and
@@ -76,13 +78,15 @@ def _row(c: dict[str, Any], base: str, about: int = 160) -> dict[str, Any]:
         return _tidy({"show": c["show"], "kind": "show", "title": c["title"], "year": c["year"], "genres": c["genres"],
                       "seasons": c["seasons"], "episodes": c["episodes"],
                       "up_next": f"S{nxt['season']}E{nxt['episode']} {nxt['title']}" if nxt else "",
-                      "about": _short(c["overview"], about), "link": f"{base}/#/show/{quote(c['show'], safe='')}"})
+                      "about": _short(c["overview"], about), "link": f"{base}/#/show/{quote(c['show'], safe='')}",
+                      "created_at": c.get("created_at"), "updated_at": c.get("updated_at")})
     return _tidy({"id": c["id"], "kind": c["kind"], "title": c["title"], "year": c["year"], "edition": c["edition"],
                   "series": c["series"], "show": c["show"], "season": c["season"], "episode": c["episode"],
                   "genres": c["genres"], "mood": c["mood"], "minutes": round((c["duration"] or 0) / 60), "quality": c["res"],
                   "watched": c["finished"], "watched_percent": 0 if c["finished"] else round((c["progress"] or 0) * 100),
                   "about": _short(c["overview"], about), "link": f"{base}/#/title/{c['id']}",
-                  "note": "" if c["playable"] or c["kind"] == "photo" else "Not ready to play yet."})
+                  "note": "" if c["playable"] or c["kind"] == "photo" else "Not ready to play yet.",
+                  "created_at": c.get("created_at"), "updated_at": c.get("updated_at")})
 
 
 class McpDoor:
@@ -108,10 +112,10 @@ class McpDoor:
             _caller.reset(reset)
 
 
-def create_mcp(app: FastAPI, public_url: str = "") -> tuple[FastMCP, ASGIApp]:
+def create_mcp(app: FastAPI, public_url: str = "", mcp_secret: str = "") -> tuple[Server, ASGIApp]:
     # Any host name is fine: every request needs a key, which a page in somebody's browser doesn't have.
-    mcp = FastMCP(name="Surflex", instructions=INSTRUCTIONS, stateless_http=True, json_response=True, streamable_http_path="/",
-                  transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+    mcp = Server(name="Surflex", instructions=INSTRUCTIONS, stateless_http=True, json_response=True, streamable_http_path="/",
+                 transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
 
     def caller() -> Caller:
         c = _caller.get()
@@ -121,12 +125,15 @@ def create_mcp(app: FastAPI, public_url: str = "") -> tuple[FastMCP, ASGIApp]:
 
     async def api(method: str, path: str, params: dict[str, Any] | None = None, body: dict[str, Any] | None = None) -> Any:
         c = caller()
+        headers = {"Authorization": f"Bearer {c.key}"}
+        if mcp_secret:
+            headers["X-Surflex-Mcp"] = mcp_secret
         door = httpx.ASGITransport(app=app, client=(c.ip or "127.0.0.1", 0))
         async with httpx.AsyncClient(transport=door, base_url="http://surflex/api/v1", timeout=None) as client:
-            r = await client.request(method, path, params=params, json=body, headers={"Authorization": f"Bearer {c.key}"})
+            r = await client.request(method, path, params=params, json=body, headers=headers)
         if r.status_code >= 400:
             try:
-                why = r.json().get("message") or "Some of the values aren't valid."
+                why = r.json().get("message") or r.json().get("detail") or "Some of the values aren't valid."
             except ValueError:
                 why = "Surflex failed on this one. Its log says why."
             raise ToolError(why)
@@ -144,13 +151,27 @@ def create_mcp(app: FastAPI, public_url: str = "") -> tuple[FastMCP, ASGIApp]:
     def item(item_id: str) -> str:
         return f"/items/{quote(item_id, safe='')}"
 
+    def range_params(from_: str, to: str, by: str) -> dict[str, str]:
+        p: dict[str, str] = {}
+        if from_:
+            p["from"] = from_
+        if to:
+            p["to"] = to
+        if by:
+            p["by"] = by
+        return p
+
     # ---------------------------------------------------------------- looking
 
     @mcp.tool(annotations=READ, description="Find films, shows, home videos and photos: by title, person, genre or mood, by a line somebody says, "
               "or by what is on screen. With title_id it looks inside that one title only and gives the moments.")
     async def search(query: Annotated[str, Field(min_length=1, max_length=200)], title_id: str = "",
-                     limit: Annotated[int, Field(ge=1, le=50)] = 10) -> str:
-        got = await api("GET", "/search", {"q": query, **({"item": title_id} if title_id else {})})
+                     limit: Annotated[int, Field(ge=1, le=50)] = 10,
+                     from_: From = "", to: To = "", by: By = "") -> str:
+        params: dict[str, Any] = {"q": query, **range_params(from_, to, by)}
+        if title_id:
+            params["item"] = title_id
+        got = await api("GET", "/search", params)
         return out(_tidy({
             "titles": rows(got["titles"][:limit]),
             "spoken": [{"title": x["item"]["title"], "id": x["item"]["id"], "lines": [{"text": h["text"], **moment(x["item"]["id"], h["t"])} for h in x["hits"]]}
@@ -169,8 +190,12 @@ def create_mcp(app: FastAPI, public_url: str = "") -> tuple[FastMCP, ASGIApp]:
               "max_minutes and unwatched help to pick something for tonight.")
     async def list_titles(kind: Kind = "movie", genre: str = "", sort: Literal["added", "title", "year", "length"] = "added",
                           unwatched: bool = False, max_minutes: Annotated[int, Field(ge=0)] = 0,
-                          limit: Annotated[int, Field(ge=1, le=100)] = 30, offset: Annotated[int, Field(ge=0)] = 0) -> str:
-        cards = await api("GET", "/browse", {"kind": kind, "sort": sort, **({"genre": genre} if genre else {})})
+                          limit: Annotated[int, Field(ge=1, le=100)] = 30, offset: Annotated[int, Field(ge=0)] = 0,
+                          from_: From = "", to: To = "", by: By = "") -> str:
+        params: dict[str, Any] = {"kind": kind, "sort": sort, **range_params(from_, to, by)}
+        if genre:
+            params["genre"] = genre
+        cards = await api("GET", "/browse", params)
         if unwatched:
             cards = [c for c in cards if not c["finished"]]
         if max_minutes:
@@ -178,8 +203,28 @@ def create_mcp(app: FastAPI, public_url: str = "") -> tuple[FastMCP, ASGIApp]:
         return out({"total": len(cards), "titles": rows(cards[offset:offset + limit], 100)})
 
     @mcp.tool(annotations=READ, description="The genres of the films in the library, with how many there are of each.")
-    async def list_genres() -> str:
-        return out(await api("GET", "/genres"))
+    async def list_genres(from_: From = "", to: To = "", by: By = "") -> str:
+        return out(await api("GET", "/genres", range_params(from_, to, by)))
+
+    @mcp.tool(annotations=READ, description="What was added, edited, removed or enriched in a time range, newest first. "
+              "Watch history and file paths are never included.")
+    async def changes(from_: From = "", to: To = "",
+                      kinds: Annotated[str | list[str], Field(description="Filter by whole kind parts, e.g. title.created, library.")] = "",
+                      actor: Annotated[str, Field(description="Filter by actor type (me, agent, app) or name.")] = "",
+                      limit: Annotated[int, Field(ge=1, le=200)] = 50,
+                      cursor: Annotated[str, Field(description="Page cursor from a previous call.")] = "") -> str:
+        params: dict[str, Any] = {"limit": limit}
+        if from_:
+            params["from"] = from_
+        if to:
+            params["to"] = to
+        if kinds:
+            params["kinds"] = ",".join(kinds) if isinstance(kinds, list) else kinds
+        if actor:
+            params["actor"] = actor
+        if cursor:
+            params["cursor"] = cursor
+        return out(await api("GET", "/changes", params))
 
     @mcp.tool(annotations=READ, description="Everything about one title: plot, people, languages, subtitles, versions, how far the user got, and similar ones.")
     async def get_title(id: TitleId) -> str:

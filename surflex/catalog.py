@@ -8,10 +8,12 @@ import random
 import re
 import threading
 import time
+from datetime import timezone, tzinfo
 from typing import Any
 
 import numpy as np
 
+from . import timewords
 from .db import DB, NotFound, jload, now
 from .ml import Vision
 from .pipeline import FILMS, LABELS, from_blob, stages_for
@@ -30,10 +32,11 @@ def res_label(w: int | None, h: int | None) -> str:
 
 
 class Catalog:
-    def __init__(self, db: DB, vision: Vision, cache_dir: Any = None):
+    def __init__(self, db: DB, vision: Vision, cache_dir: Any = None, tz: str = "UTC"):
         self.db = db
         self.cache_dir = cache_dir
         self.vision = vision
+        self.tz: tzinfo = timewords.zone(tz)
         self._vec_lock = threading.Lock()
         self._frames: tuple[float, np.ndarray, list[tuple[str, float, str]]] | None = None
 
@@ -109,6 +112,8 @@ class Catalog:
             "progress": round(position / dur, 4) if dur and position else 0,
             "finished": bool((prog or {}).get("finished")), "versions": versions,
             "taken": it["taken"], "width": it["width"], "height": it["height"], "added": it["added"],
+            "created_at": timewords.iso(it["added"], self.tz),
+            "updated_at": timewords.iso(it["updated"] or it["added"], self.tz),
             "series": it["series"], "show": it["series_key"] or None, "season": it["season"], "episode": it["episode"],
             "disk": it["disk"],
         }
@@ -166,7 +171,10 @@ class Catalog:
             "series": art_ep["series"], "episodes": len(eps), "seasons": len(seasons),
             "year": min((e["year"] for e in eps if e["year"]), default=None),
             "genres": [g for g, _ in sorted(genres.items(), key=lambda x: -x[1])][:3],
-            "added": newest["added"], "new_episode": (now() - (newest["added"] or 0)) < 7 * 86400 and len(eps) > 1,
+            "added": newest["added"],
+            "created_at": timewords.iso(newest["added"], self.tz),
+            "updated_at": timewords.iso(max(((e["updated"] or e["added"] or 0) for e in eps), default=0) or None, self.tz),
+            "new_episode": (now() - (newest["added"] or 0)) < 7 * 86400 and len(eps) > 1,
             "progress": 0, "finished": False, "edition": "", "duration": None,
             "next": {"id": nxt["id"], "season": nxt["season"], "episode": nxt["episode"], "title": nxt["title"]}
             if nxt else None,
@@ -188,12 +196,27 @@ class Catalog:
             return last
         return playable[i + 1] if i + 1 < len(playable) else playable[0]
 
-    def shows(self, user: dict[str, Any], sort: str = "added", prog: dict | None = None) -> list[dict[str, Any]]:
+    def _range(self, from_: str | None, to: str | None, by: str | None) -> tuple[float | None, float | None, str]:
+        mode = (by or "created").strip().lower()
+        if mode not in ("created", "updated"):
+            raise timewords.BadTime("`by` is created or updated.")
+        a, b = timewords.span(from_, to, self.tz)
+        return a, b, mode
+
+    def shows(self, user: dict[str, Any], sort: str = "added", prog: dict | None = None,
+              from_: str | None = None, to: str | None = None, by: str | None = None) -> list[dict[str, Any]]:
+        a, b, mode = self._range(from_, to, by)
         prog = prog if prog is not None else self._progress_map(user)
-        by: dict[str, list[dict[str, Any]]] = {}
+        by_key: dict[str, list[dict[str, Any]]] = {}
         for e in self._items(user, "kind='episode' AND series_key<>''", limit=20000):
-            by.setdefault(e["series_key"], []).append(e)
-        cards = [self.show_card(user, k, v, prog) for k, v in by.items()]
+            by_key.setdefault(e["series_key"], []).append(e)
+        cards = []
+        for k, v in by_key.items():
+            if a is not None or b is not None:
+                ts = max((e["added"] or 0) for e in v) if mode == "created" else max((e["updated"] or e["added"] or 0) for e in v)
+                if (a is not None and ts < a) or (b is not None and ts >= b):
+                    continue
+            cards.append(self.show_card(user, k, v, prog))
         if sort == "title":
             cards.sort(key=lambda c: (c["title"] or "").lower())
         elif sort == "year":
@@ -353,20 +376,24 @@ class Catalog:
 
     # ------------------------------------------------------------------ browse and details
 
-    def browse(self, user, kind: str, genre: str | None = None, sort: str = "added", q: str | None = None
-               ) -> list[dict[str, Any]]:
+    def browse(self, user, kind: str, genre: str | None = None, sort: str = "added", q: str | None = None,
+               from_: str | None = None, to: str | None = None, by: str | None = None) -> list[dict[str, Any]]:
         order = {"added": "added DESC", "title": "sort_title ASC", "year": "COALESCE(year,0) DESC, sort_title",
                  "taken": "COALESCE(taken, added) DESC", "length": "COALESCE(duration,0) DESC"}.get(sort, "added DESC")
         if kind == "show":
-            return self.shows(user, sort)
-        items = self._items(user, "kind=?", (kind,), order=order, limit=5000)
+            return self.shows(user, sort, from_=from_, to=to, by=by)
+        conds, targs = timewords.within(from_, to, by, self.tz, created="added", updated="COALESCE(updated, added)")
+        where = " AND ".join(["kind=?", *conds])
+        items = self._items(user, where, (kind, *targs), order=order, limit=5000)
         if genre:
             items = [i for i in items if genre in jload(i["genres"], [])]
         return self.cards(user, items, grouped=kind == "movie")
 
-    def genres(self, user) -> list[dict[str, Any]]:
+    def genres(self, user, from_: str | None = None, to: str | None = None, by: str | None = None) -> list[dict[str, Any]]:
+        conds, targs = timewords.within(from_, to, by, self.tz, created="added", updated="COALESCE(updated, added)")
+        where = " AND ".join(["kind='movie'", *conds])
         counts: dict[str, int] = {}
-        for it, _ in self.group(self._items(user, "kind='movie'", limit=5000)):
+        for it, _ in self.group(self._items(user, where, tuple(targs), limit=5000)):
             for g in jload(it["genres"], []):
                 counts[g] = counts.get(g, 0) + 1
         return [{"name": g, "count": n} for g, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
@@ -450,7 +477,19 @@ class Catalog:
         words = re.findall(r"\w+", q.lower())[:8]
         return " ".join(f'"{w}"*' for w in words)
 
-    def search(self, user: dict[str, Any], q: str, item_id: str | None = None) -> dict[str, Any]:
+    def search(self, user: dict[str, Any], q: str, item_id: str | None = None,
+               from_: str | None = None, to: str | None = None, by: str | None = None) -> dict[str, Any]:
+        a, b, mode = self._range(from_, to, by)
+        has_range = a is not None or b is not None
+
+        def in_range(it: dict[str, Any]) -> bool:
+            if not has_range:
+                return True
+            ts = it["added"] if mode == "created" else (it["updated"] or it["added"])
+            if ts is None:
+                return False
+            return (a is None or ts >= a) and (b is None or ts < b)
+
         q = (q or "").strip()
         out: dict[str, Any] = {"q": q, "titles": [], "lines": [], "scenes": [], "photos": []}
         if not q:
@@ -464,7 +503,7 @@ class Catalog:
             ids = [r["item_id"] for r in self.db.q(
                 "SELECT item_id FROM fts_items WHERE fts_items MATCH ? ORDER BY bm25(fts_items, 0, 6, 1, 2) LIMIT 80", (fq,))]
             items = [self.db.one("SELECT * FROM items WHERE id=? AND missing=0", (i,)) for i in ids]
-            items = [i for i in items if i and i["library_id"] in allowed]
+            items = [i for i in items if i and i["library_id"] in allowed and in_range(i)]
             titles, seen = [], set()
             for c in self.cards(user, [i for i in items if i["kind"] != "photo"], prog):
                 if c["kind"] == "episode" and c["show"]:
@@ -487,13 +526,28 @@ class Catalog:
             by_item.setdefault(r["item_id"], []).append(r)
         for iid, hits in list(by_item.items())[:12]:
             it = self.db.one("SELECT * FROM items WHERE id=? AND missing=0", (iid,))
-            if not it or it["library_id"] not in allowed:
+            if not it or it["library_id"] not in allowed or not in_range(it):
                 continue
             out["lines"].append({"item": self.card(it, prog.get(iid)),
                                  "hits": [{"t": h["t"], "text": h["text"]} for h in sorted(hits, key=lambda h: h["t"])[:6]]})
-        out["scenes"] = self.scene_search(user, q, item_id)
+        scenes = self.scene_search(user, q, item_id)
+        if has_range and scenes:
+            item_cache: dict[str, bool] = {}
+            kept = []
+            for sc in scenes:
+                iid = sc["item_id"]
+                if iid not in item_cache:
+                    it = self.db.one("SELECT added, updated FROM items WHERE id=? AND missing=0", (iid,))
+                    item_cache[iid] = bool(it and in_range(it))
+                if item_cache[iid]:
+                    kept.append(sc)
+            scenes = kept
+        out["scenes"] = scenes
         if not item_id and self.vision.enabled and len(q) > 2:
-            out["photos"] = _merge_photos(out["photos"], self.photo_search(user, q, prog))
+            extra_photos = self.photo_search(user, q, prog)
+            if has_range:
+                extra_photos = [p for p in extra_photos if in_range(self.db.one("SELECT added, updated FROM items WHERE id=?", (p["id"],)) or {"added": None, "updated": None})]
+            out["photos"] = _merge_photos(out["photos"], extra_photos)
         return out
 
     def _frame_matrix(self) -> tuple[np.ndarray, list[tuple[str, float, str]]]:

@@ -11,7 +11,7 @@ from surflex.app import create_app
 from surflex.scanner import MIN_VIDEO
 from test_surflex import PW, env, owner  # noqa: F401 - env is a fixture
 
-LOOK = {"search", "home", "list_titles", "list_genres", "get_title", "get_show", "processing_status"}
+LOOK = {"search", "home", "list_titles", "list_genres", "get_title", "get_show", "processing_status", "changes"}
 CHANGE = {"set_my_list", "rate_title", "set_watched", "edit_title", "scan_libraries"}
 
 

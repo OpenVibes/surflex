@@ -19,14 +19,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.routing import Route
 
-from . import __version__, gpu, media
+from . import __version__, gpu, media, timewords
 from .auth import Auth, MediaSigner
 from .catalog import Catalog
+from .changes import Changes, edited_summary, library_summary, title_for
 from .config import Settings
-from .db import DB, Forbidden, Invalid, NotFound, SurflexError, Unauthorized, jdump, jload, now
+from .db import DB, SYSTEM, Actor, Forbidden, Invalid, NotFound, SurflexError, Unauthorized, jdump, jload, now
 from .jobs import Queue
 from .mcp_server import create_mcp
 from .ml import TMDB, Speech, Vision, Writer
+from .notify import Notifier
 from .pipeline import Pipeline
 from .scanner import Scanner, access_value, new_library_row
 from .trash import Trash
@@ -176,19 +178,25 @@ class Ctx:
 def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or Settings.from_env()
     s.ensure_dirs()
+    tz_obj = timewords.zone(s.tz)
     db = DB(s.data / "surflex.db")
-    auth = Auth(db, s.registration, s.session_days)
+    notifier = Notifier("surflex", db.path, s.notify_url, s.notify_key, tz=s.tz)
+    changes = Changes(db, s.tz, notifier)
+    changes.fill()
+    auth = Auth(db, s.registration, s.session_days, s.tz)
     key_file = s.data / "secret.key"
     if not key_file.exists():
         key_file.write_bytes(secrets.token_bytes(32))
         key_file.chmod(0o600)
     signer = MediaSigner(key_file.read_bytes(), db)
     vision, speech, writer, tmdb = Vision(s), Speech(s), Writer(s), TMDB(s)
-    catalog = Catalog(db, vision, s.cache)
+    catalog = Catalog(db, vision, s.cache, s.tz)
     pipeline = Pipeline(db, s, vision, speech, writer, tmdb, on_index=catalog.index)
-    queue = Queue(db, pipeline)
-    scanner = Scanner(db, s.cache, on_new=queue.process, on_index=catalog.index)
-    trash = Trash(db, s.cache, s.trash_days, queue=queue, on_index=catalog.index, measure=pipeline.measure)
+    queue = Queue(db, pipeline, s.tz, changes)
+    scanner = Scanner(db, s.cache, on_new=queue.process, on_index=catalog.index, changes=changes)
+    trash = Trash(db, s.cache, s.trash_days, queue=queue, on_index=catalog.index, measure=pipeline.measure,
+                  tz=s.tz, changes=changes)
+    mcp_secret = secrets.token_hex(16)
 
     # Model switches and the TMDB key, changed on the Server page. Stored in the database, so they outlast
     # restarts; the environment only gives the starting values (and SURFLEX_ML=off still means not installed).
@@ -267,10 +275,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 except Exception:  # noqa: BLE001
                     pass
 
-    def scan_all() -> None:
+    def scan_all(actor: Actor = SYSTEM) -> None:
         for lib in db.q("SELECT * FROM libraries"):
             try:
-                scanner.scan(lib)
+                scanner.scan(lib, actor=actor)
             except Exception:
                 log.exception("scan of %s failed", lib["name"])
 
@@ -282,6 +290,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 n = trash.purge_due()
                 if n:
                     log.info("emptied %d old trash entries", n)
+                changes.prune()
             except Exception:
                 log.exception("emptying the trash failed")
             stop.wait(3600)
@@ -298,7 +307,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ensure_libraries()
         reidentify()
+        changes.fill()
         if s.workers:
+            if changes.notifier:
+                changes.notifier.start()
             queue.start()
             threading.Thread(target=backfill, name="surflex-backfill", daemon=True).start()
             threading.Thread(target=scan_loop, name="surflex-scan", daemon=True).start()
@@ -307,16 +319,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         stop.set()
         queue.shutdown()
+        if changes.notifier:
+            changes.notifier.stop()
 
     app = FastAPI(title="Surflex", version=__version__, lifespan=lifespan, docs_url="/api/docs",
                   openapi_url="/api/openapi.json", redoc_url=None)
     app.state.settings, app.state.db, app.state.auth, app.state.queue = s, db, auth, queue
     app.state.scanner, app.state.catalog, app.state.pipeline = scanner, catalog, pipeline
-    app.state.trash = trash
+    app.state.trash, app.state.changes, app.state.notifier = trash, changes, notifier
 
     @app.exception_handler(SurflexError)
     async def _err(request: Request, exc: SurflexError) -> JSONResponse:
         return JSONResponse({"error": exc.code, "message": exc.message, **exc.extra}, status_code=exc.status)
+
+    @app.exception_handler(timewords.BadTime)
+    async def _bad_time(request: Request, exc: timewords.BadTime) -> JSONResponse:
+        return JSONResponse({"error": "invalid", "message": str(exc), "detail": str(exc)}, status_code=400)
 
     @app.middleware("http")
     async def _headers(request: Request, call_next):
@@ -354,6 +372,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not ctx.admin:
             raise Forbidden("Only admins can do that.")
         return ctx
+
+    def actor_of(ctx: Ctx, request: Request) -> Actor:
+        if ctx.token and ctx.token["kind"] == "key":
+            via = "mcp" if request.headers.get("x-surflex-mcp") == mcp_secret else "api"
+            return Actor("agent", ctx.token.get("name") or "API key", via)
+        ua = request.headers.get("user-agent", "")
+        via = "phone" if "SurflexMobile" in ua else "web"
+        return Actor("me", ctx.user.get("name") or ctx.user["email"].split("@")[0], via)
 
     def session_out(raw: str, user: dict[str, Any]) -> dict[str, Any]:
         return {"token": raw, "user": auth.user_out(user)}
@@ -503,8 +529,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.get("/api/v1/me/activity")
-    def me_activity(ctx: Ctx = Depends(who)) -> list[dict[str, Any]]:
-        return auth.activity(50, ctx.user["id"])
+    def me_activity(from_: str | None = Query(None, alias="from"), to: str | None = None, by: str | None = None,
+                    ctx: Ctx = Depends(who)) -> list[dict[str, Any]]:
+        return auth.activity(50, ctx.user["id"], from_=from_, to=to, by=by)
+
+    @app.get("/api/v1/changes")
+    def list_changes(from_: str | None = Query(None, alias="from"), to: str | None = None,
+                     kinds: str | None = None, actor: str | None = None,
+                     limit: int = 50, cursor: str | None = None, ctx: Ctx = Depends(who)) -> dict[str, Any]:
+        return changes.list(ctx.user, catalog, from_, to, kinds, actor, limit, cursor)
 
     @app.get("/api/v1/media-token")
     def media_token(ctx: Ctx = Depends(who)) -> dict[str, Any]:
@@ -519,10 +552,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/browse")
     def browse(kind: str = "movie", genre: str | None = None, sort: str = "added",
+               from_: str | None = Query(None, alias="from"), to: str | None = None, by: str | None = None,
                ctx: Ctx = Depends(who)) -> list[dict[str, Any]]:
         if kind not in ("movie", "show", "video", "photo"):
             raise Invalid("kind must be movie, show, video or photo")
-        return catalog.browse(ctx.user, kind, genre, sort)
+        return catalog.browse(ctx.user, kind, genre, sort, from_=from_, to=to, by=by)
 
     @app.get("/api/v1/shows/{key}")
     def show(key: str, ctx: Ctx = Depends(who)) -> dict[str, Any]:
@@ -532,20 +566,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return out
 
     @app.get("/api/v1/genres")
-    def genres(ctx: Ctx = Depends(who)) -> list[dict[str, Any]]:
-        return catalog.genres(ctx.user)
+    def genres(from_: str | None = Query(None, alias="from"), to: str | None = None, by: str | None = None,
+               ctx: Ctx = Depends(who)) -> list[dict[str, Any]]:
+        return catalog.genres(ctx.user, from_=from_, to=to, by=by)
 
     @app.get("/api/v1/mylist")
-    def mylist(ctx: Ctx = Depends(who)) -> list[dict[str, Any]]:
-        rows = db.q("SELECT i.* FROM mylist m JOIN items i ON i.id=m.item_id WHERE m.user_id=? AND i.missing=0 "
-                    "ORDER BY m.added DESC", (ctx.user["id"],))
+    def mylist(from_: str | None = Query(None, alias="from"), to: str | None = None, by: str | None = None,
+               ctx: Ctx = Depends(who)) -> list[dict[str, Any]]:
+        conds, targs = timewords.within(from_, to, by, tz_obj, created="m.added", updated="COALESCE(i.updated, m.added)")
+        where = " AND ".join(["m.user_id=?", "i.missing=0", *conds])
+        rows = db.q(f"SELECT i.* FROM mylist m JOIN items i ON i.id=m.item_id WHERE {where} "
+                    "ORDER BY m.added DESC", (ctx.user["id"], *targs))
         return catalog.cards(ctx.user, [r for r in rows if catalog.can_see(ctx.user, r["id"])])
 
     @app.get("/api/v1/search")
-    def search(q: str = Query("", max_length=200), item: str | None = None, ctx: Ctx = Depends(who)) -> dict[str, Any]:
+    def search(q: str = Query("", max_length=200), item: str | None = None,
+               from_: str | None = Query(None, alias="from"), to: str | None = None, by: str | None = None,
+               ctx: Ctx = Depends(who)) -> dict[str, Any]:
         if item:
             catalog.get(ctx.user, item)
-        return catalog.search(ctx.user, q, item)
+        return catalog.search(ctx.user, q, item, from_=from_, to=to, by=by)
 
     @app.get("/api/v1/items/{item_id}")
     def item(item_id: str, ctx: Ctx = Depends(who)) -> dict[str, Any]:
@@ -619,7 +659,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"rating": body.value}
 
     @app.patch("/api/v1/items/{item_id}")
-    def item_edit(item_id: str, body: ItemPatch, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+    def item_edit(item_id: str, body: ItemPatch, request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
         it = catalog.get(ctx.user, item_id)
         locked = set(jload(it["locked"], []))
         fields: dict[str, Any] = {}
@@ -662,11 +702,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                               "episode")}
         locked -= set(body.unlock or [])
         fields["locked"] = jdump(sorted(locked))
-        fields["updated"] = now()
-        cols = ", ".join(f"{k}=?" for k in fields)
-        db.x(f"UPDATE items SET {cols} WHERE id=?", (*fields.values(), item_id))
-        catalog.index(item_id)
-        auth.log(ctx.user["id"], "edited details", it["title"])
+        summary = edited_summary(it, fields)
+        if summary:
+            ts = now()
+            fields["updated"] = ts
+            cols = ", ".join(f"{k}=?" for k in fields)
+            with db.tx():
+                db.x(f"UPDATE items SET {cols} WHERE id=?", (*fields.values(), item_id))
+                catalog.index(item_id)
+                auth.log(ctx.user["id"], "edited details", it["title"])
+                updated_it = db.one("SELECT * FROM items WHERE id=?", (item_id,)) or it
+                changes.record("title.updated", object=f"title:{item_id}", title=title_for(updated_it),
+                               summary=summary, actor=actor_of(ctx, request), library_id=it["library_id"],
+                               fetch={"tool": "get_title", "arguments": {"id": item_id}}, at=ts)
         return catalog.detail(ctx.user, item_id)
 
     @app.post("/api/v1/items/{item_id}/reprocess")
@@ -684,19 +732,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return it["title"], str(it["year"] or "")
 
     @app.post("/api/v1/items/{item_id}/trash")
-    def item_trash(item_id: str, body: TrashIn | None = None, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+    def item_trash(item_id: str, request: Request, body: TrashIn | None = None, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
         it = catalog.get(ctx.user, item_id)
         items = [it]
         if (body is None or body.scope == "title") and it["kind"] in ("movie", "episode") and it["title_key"]:
             items = [v for v in db.q("SELECT * FROM items WHERE title_key=? AND missing=0 AND kind=?",
                                      (it["title_key"], it["kind"])) if catalog.can_see(ctx.user, v["id"])] or [it]
         title, sub_ = trash_label(it)
-        out = trash.put(items, it["kind"], title, sub_, ctx.user["id"])
-        auth.log(ctx.user["id"], "moved to the trash", f"{title} ({len(items)} file{'s' if len(items) > 1 else ''})")
-        return out
+        detail = f"{title} ({len(items)} file{'s' if len(items) > 1 else ''})"
+        return trash.put(items, it["kind"], title, sub_, ctx.user["id"], actor=actor_of(ctx, request), audit_detail=detail)
 
     @app.post("/api/v1/shows/{key}/trash")
-    def show_trash(key: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+    def show_trash(key: str, request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
         lw, la = catalog._libs_sql(ctx.user)
         eps = db.q(f"SELECT * FROM items WHERE kind='episode' AND series_key=? AND missing=0 AND {lw}", (key, *la))
         if not eps:
@@ -704,35 +751,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         seasons = sorted({e["season"] or 1 for e in eps})
         sub_ = f"{len(eps)} episode{'s' if len(eps) > 1 else ''}" + \
             (f" · {len(seasons)} seasons" if len(seasons) > 1 else f" · season {seasons[0]}")
-        out = trash.put(eps, "show", eps[0]["series"], sub_, ctx.user["id"])
-        auth.log(ctx.user["id"], "moved to the trash", f"{eps[0]['series']} ({len(eps)} episodes)")
-        return out
+        detail = f"{eps[0]['series']} ({len(eps)} episodes)"
+        return trash.put(eps, "show", eps[0]["series"], sub_, ctx.user["id"], actor=actor_of(ctx, request), audit_detail=detail)
 
     @app.get("/api/v1/admin/trash")
-    def trash_list(ctx: Ctx = Depends(admin)) -> dict[str, Any]:
-        return {"entries": trash.list(), **trash.summary()}
+    def trash_list(from_: str | None = Query(None, alias="from"), to: str | None = None, by: str | None = None,
+                   ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        return {"entries": trash.list(from_=from_, to=to, by=by), **trash.summary()}
 
     @app.post("/api/v1/admin/trash/{entry_id}/restore")
-    def trash_restore(entry_id: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
-        e = db.one("SELECT title FROM trash WHERE id=?", (entry_id,))
-        out = trash.restore(entry_id)
-        auth.log(ctx.user["id"], "restored from the trash", e["title"] if e else entry_id)
-        return out
+    def trash_restore(entry_id: str, request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        return trash.restore(entry_id, user_id=ctx.user["id"], actor=actor_of(ctx, request))
 
     @app.delete("/api/v1/admin/trash/{entry_id}")
-    def trash_purge(entry_id: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
-        out = trash.purge(entry_id)
-        auth.log(ctx.user["id"], "deleted for good", out["title"])
-        return out
+    def trash_purge(entry_id: str, request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        return trash.purge(entry_id, user_id=ctx.user["id"], actor=actor_of(ctx, request))
 
     @app.delete("/api/v1/admin/trash")
-    def trash_empty(ctx: Ctx = Depends(admin)) -> dict[str, Any]:
-        n, freed = 0, 0
-        for e in db.q("SELECT id FROM trash"):
-            freed += trash.purge(e["id"])["freed"]
-            n += 1
-        auth.log(ctx.user["id"], "emptied the trash", f"{n} titles")
-        return {"deleted": n, "freed": freed}
+    def trash_empty(request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        return trash.empty(user_id=ctx.user["id"], actor=actor_of(ctx, request))
 
     # ------------------------------------------------------------------ uploads (admins)
 
@@ -865,7 +902,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"received": have + written}
 
     @app.post("/api/v1/uploads/{upload_id}/complete")
-    def upload_done(upload_id: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+    def upload_done(upload_id: str, request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
         up = db.one("SELECT * FROM uploads WHERE id=? AND user_id=?", (upload_id, ctx.user["id"]))
         if not up:
             raise NotFound("No such upload.")
@@ -884,14 +921,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             dest = folder / f"{Path(up['name']).stem} ({n}){Path(up['name']).suffix}"
             n += 1
         f.rename(dest)
+        ts = now()
+        from .identify import kind_for_ext
+        try:
+            with db.tx():
+                db.x("UPDATE uploads SET done=? WHERE id=?", (ts, upload_id))
+                iid = scanner.add(lib, dest) if lib and kind_for_ext(dest) else None
+                lib_name = lib["name"] if lib else "Uploads"
+                auth.log(ctx.user["id"], "uploaded", f"{dest.name} to {lib_name}")
+                if iid:
+                    it = db.one("SELECT title, kind, series, season, episode, library_id FROM items WHERE id=?", (iid,))
+                    changes.record("title.created", object=f"title:{iid}",
+                                   title=title_for(it) if it else dest.stem,
+                                   summary=f"Uploaded to {lib_name}", actor=actor_of(ctx, request),
+                                   library_id=it["library_id"] if it else (lib["id"] if lib else None),
+                                   fetch={"tool": "get_title", "arguments": {"id": iid}}, at=ts)
+        except BaseException:
+            if dest.exists():
+                f.parent.mkdir(parents=True, exist_ok=True)
+                dest.rename(f)
+            raise
         try:
             f.parent.rmdir()  # the hidden incoming folder, once nothing else is arriving
         except OSError:
             pass
-        db.x("UPDATE uploads SET done=? WHERE id=?", (now(), upload_id))
-        from .identify import kind_for_ext
-        iid = scanner.add(lib, dest) if lib and kind_for_ext(dest) else None
-        auth.log(ctx.user["id"], "uploaded", f"{dest.name} to {lib['name'] if lib else 'Uploads'}")
         return {"ok": True, "item": iid, "name": dest.name, "library": lib["name"] if lib else "Uploads"}
 
     # ------------------------------------------------------------------ server management (admins)
@@ -1061,21 +1114,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not {"vision": vision, "speech": speech, "summary": writer, "tmdb": tmdb}[stage].enabled:
             raise Invalid("Switch it on first.")
         ids = pending(stage)
+        if ids:
+            db.set_meta(f"catchup:{stage}", jdump({"total": len(ids), "done": 0, "libs": [], "last_id": "", "last_title": ""}))
         for iid in ids:
             queue.enqueue(iid, stage, only=True)
         auth.log(ctx.user["id"], "ran a model on existing titles", f"{name}: {len(ids)}")
         return {"queued": len(ids)}
 
     @app.get("/api/v1/admin/libraries")
-    def libs(ctx: Ctx = Depends(admin)) -> list[dict[str, Any]]:
-        rows = db.q("SELECT l.*, (SELECT COUNT(*) FROM items i WHERE i.library_id=l.id AND i.missing=0) items, "
-                    "(SELECT SUM(size) FROM items i WHERE i.library_id=l.id AND i.missing=0) bytes FROM libraries l "
-                    "ORDER BY l.created")
+    def libs(from_: str | None = Query(None, alias="from"), to: str | None = None, by: str | None = None,
+             ctx: Ctx = Depends(admin)) -> list[dict[str, Any]]:
+        conds, targs = timewords.within(from_, to, by, tz_obj, created="l.created",
+                                        updated="COALESCE(l.updated_at, l.created)")
+        where = f"WHERE {' AND '.join(conds)} " if conds else ""
+        rows = db.q(f"SELECT l.*, (SELECT COUNT(*) FROM items i WHERE i.library_id=l.id AND i.missing=0) items, "
+                    f"(SELECT SUM(size) FROM items i WHERE i.library_id=l.id AND i.missing=0) bytes FROM libraries l "
+                    f"{where}ORDER BY l.created", tuple(targs))
         for r in rows:
+            upd = r.pop("updated_at", None)
             r["access"] = r["access"] if r["access"] in ("everyone", "admins") else jload(r["access"], [])
             r["scanning"] = r["id"] in scanner.running
             r["uploads"] = r["path"] == str(s.uploads)
             r["writable"] = os.access(r["path"], os.W_OK)
+            r["created_at"] = timewords.iso(r["created"], tz_obj)
+            r["updated_at"] = timewords.iso(upd or r["created"], tz_obj)
         return rows
 
     def check_lib_path(path: str) -> str:
@@ -1088,7 +1150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return str(p)
 
     @app.post("/api/v1/admin/libraries")
-    def lib_add(body: LibraryIn, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+    def lib_add(body: LibraryIn, request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
         path = check_lib_path(body.path)
         if body.kind not in ("auto", "movies", "videos", "photos"):
             raise Invalid("Unknown library kind.")
@@ -1097,48 +1159,73 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if a == b or b in a.parents or a in b.parents:
                 raise Invalid(f"That folder overlaps the “{other['name']}” library. Pick a folder that isn't inside it.")
         row = new_library_row(body.name, path, body.kind, access_value(body.access))
-        db.x("INSERT INTO libraries(id, name, path, kind, access, created) VALUES(:id,:name,:path,:kind,:access,:created)", row)
-        threading.Thread(target=scanner.scan, args=(db.one("SELECT * FROM libraries WHERE id=?", (row["id"],)),),
-                         daemon=True).start()
-        auth.log(ctx.user["id"], "added a library", f"{row['name']} ({path})")
-        return row
+        act = actor_of(ctx, request)
+        with db.tx():
+            db.x("INSERT INTO libraries(id, name, path, kind, access, created, updated_at) "
+                 "VALUES(:id,:name,:path,:kind,:access,:created,:created)", row)
+            auth.log(ctx.user["id"], "added a library", f"{row['name']} ({path})")
+            changes.record("library.created", object=f"library:{row['id']}", title=row["name"],
+                           summary="Added library", actor=act, admin_only=True, at=row["created"])
+            saved = db.one("SELECT * FROM libraries WHERE id=?", (row["id"],))
+            db.after(lambda lib_row=saved: threading.Thread(target=scanner.scan, args=(lib_row, act), daemon=True).start())
+        return {**row, "created_at": timewords.iso(row["created"], tz_obj),
+                "updated_at": timewords.iso(row["created"], tz_obj)}
 
     @app.patch("/api/v1/admin/libraries/{lib_id}")
-    def lib_edit(lib_id: str, body: LibraryPatch, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+    def lib_edit(lib_id: str, body: LibraryPatch, request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
         lib = db.one("SELECT * FROM libraries WHERE id=?", (lib_id,))
         if not lib:
             raise NotFound("No such library.")
+        updates: dict[str, Any] = {}
         if body.name is not None:
-            db.x("UPDATE libraries SET name=? WHERE id=?", (body.name.strip()[:60] or lib["name"], lib_id))
+            updates["name"] = body.name.strip()[:60] or lib["name"]
         if body.kind is not None and body.kind in ("auto", "movies", "videos", "photos"):
-            db.x("UPDATE libraries SET kind=? WHERE id=?", (body.kind, lib_id))
+            updates["kind"] = body.kind
         if body.access is not None:
-            db.x("UPDATE libraries SET access=? WHERE id=?", (access_value(body.access), lib_id))
-        auth.log(ctx.user["id"], "changed a library", lib["name"])
-        return db.one("SELECT * FROM libraries WHERE id=?", (lib_id,)) or {}
+            updates["access"] = access_value(body.access)
+        summary = library_summary(lib, updates)
+        if summary:
+            ts = now()
+            updates["updated_at"] = ts
+            cols = ", ".join(f"{k}=?" for k in updates)
+            with db.tx():
+                db.x(f"UPDATE libraries SET {cols} WHERE id=?", (*updates.values(), lib_id))
+                auth.log(ctx.user["id"], "changed a library", lib["name"])
+                changes.record("library.updated", object=f"library:{lib_id}",
+                               title=updates.get("name", lib["name"]), summary=summary,
+                               actor=actor_of(ctx, request), admin_only=True, at=ts)
+        out = db.one("SELECT * FROM libraries WHERE id=?", (lib_id,)) or {}
+        if out:
+            upd = out.pop("updated_at", None)
+            out["created_at"] = timewords.iso(out["created"], tz_obj)
+            out["updated_at"] = timewords.iso(upd or out["created"], tz_obj)
+        return out
 
     @app.delete("/api/v1/admin/libraries/{lib_id}")
-    def lib_delete(lib_id: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+    def lib_delete(lib_id: str, request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
         lib = db.one("SELECT * FROM libraries WHERE id=?", (lib_id,))
         if not lib:
             raise NotFound("No such library.")
         if lib["path"] == str(s.uploads):
             raise Invalid("The Uploads library can't be removed.")
-        scanner.forget_library(lib_id)
-        auth.log(ctx.user["id"], "removed a library", f"{lib['name']} (files on disk untouched)")
+        with db.tx():
+            scanner.forget_library(lib_id, actor=actor_of(ctx, request))
+            auth.log(ctx.user["id"], "removed a library", f"{lib['name']} (files on disk untouched)")
         return {"ok": True}
 
     @app.post("/api/v1/admin/libraries/{lib_id}/scan")
-    def lib_scan(lib_id: str, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+    def lib_scan(lib_id: str, request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
         lib = db.one("SELECT * FROM libraries WHERE id=?", (lib_id,))
         if not lib:
             raise NotFound("No such library.")
-        threading.Thread(target=scanner.scan, args=(lib,), daemon=True).start()
+        act = actor_of(ctx, request)
+        threading.Thread(target=scanner.scan, args=(lib, act), daemon=True).start()
         return {"ok": True}
 
     @app.post("/api/v1/admin/scan")
-    def scan_now(ctx: Ctx = Depends(admin)) -> dict[str, Any]:
-        threading.Thread(target=scan_all, daemon=True).start()
+    def scan_now(request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        act = actor_of(ctx, request)
+        threading.Thread(target=scan_all, args=(act,), daemon=True).start()
         return {"ok": True}
 
     @app.get("/api/v1/admin/folders")
@@ -1156,15 +1243,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"root": str(root), "path": str(p.relative_to(root)) if p != root else "", "abs": str(p), "dirs": dirs[:500]}
 
     @app.post("/api/v1/admin/cleanup")
-    def cleanup(ctx: Ctx = Depends(admin)) -> dict[str, Any]:
-        n = scanner.forget_missing()
-        m = queue.clear_finished()
-        auth.log(ctx.user["id"], "cleaned up", f"{n} missing files forgotten")
+    def cleanup(request: Request, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        with db.tx():
+            n = scanner.forget_missing(actor=actor_of(ctx, request))
+            m = queue.clear_finished()
+            auth.log(ctx.user["id"], "cleaned up", f"{n} missing files forgotten")
         return {"forgotten": n, "jobs_cleared": m}
 
     @app.get("/api/v1/admin/jobs")
-    def jobs(state: str | None = None, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
-        return {"jobs": queue.list(state), "counts": queue.counts(), "paused": queue.paused}
+    def jobs(state: str | None = None, from_: str | None = Query(None, alias="from"),
+             to: str | None = None, by: str | None = None, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        return {"jobs": queue.list(state, from_=from_, to=to, by=by), "counts": queue.counts(), "paused": queue.paused}
 
     @app.post("/api/v1/admin/jobs/{job_id}/retry")
     def job_retry(job_id: int, ctx: Ctx = Depends(admin)) -> dict[str, Any]:
@@ -1185,9 +1274,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"paused": queue.paused}
 
     @app.get("/api/v1/admin/users")
-    def users(ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+    def users(from_: str | None = Query(None, alias="from"), to: str | None = None, by: str | None = None,
+              ctx: Ctx = Depends(admin)) -> dict[str, Any]:
+        conds, targs = timewords.within(from_, to, by, tz_obj, created="created",
+                                        updated="COALESCE(last_login, created)")
+        where = f"WHERE {' AND '.join(conds)} " if conds else ""
         out = []
-        for u in auth.users():
+        for u in db.q(f"SELECT * FROM users {where}ORDER BY created", tuple(targs)):
             row = auth.user_out(u)
             row["sessions"] = db.val("SELECT COUNT(*) FROM tokens WHERE user_id=? AND kind='session'", (u["id"],), 0)
             row["keys"] = db.val("SELECT COUNT(*) FROM tokens WHERE user_id=? AND kind='key'", (u["id"],), 0)
@@ -1243,8 +1336,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"ended": n}
 
     @app.get("/api/v1/admin/activity")
-    def activity(ctx: Ctx = Depends(admin)) -> list[dict[str, Any]]:
-        return auth.activity(300)
+    def activity(from_: str | None = Query(None, alias="from"), to: str | None = None, by: str | None = None,
+                 ctx: Ctx = Depends(admin)) -> list[dict[str, Any]]:
+        return auth.activity(300, from_=from_, to=to, by=by)
 
     # ------------------------------------------------------------------ signed media
 
@@ -1294,7 +1388,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ------------------------------------------------------------------ agents
 
-    mcp, mcp_door = create_mcp(app, s.public_url)
+    mcp, mcp_door = create_mcp(app, s.public_url, mcp_secret)
     for path in ("/mcp", "/mcp/"):
         app.router.routes.append(Route(path, endpoint=mcp_door, methods=["GET", "POST", "DELETE"], include_in_schema=False))
 

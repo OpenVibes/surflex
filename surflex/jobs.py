@@ -10,11 +10,15 @@ import shutil
 import threading
 import time
 import traceback
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .db import DB, jdump, jload, now
+from . import timewords
+from .db import DB, SYSTEM, jdump, jload, now
 from .gpu import NeedGPU
 from .pipeline import CRITICAL, LABELS, LANE, LANES, Pipeline, Skip, next_stage, stages_for
+
+if TYPE_CHECKING:
+    from .changes import Changes
 
 log = logging.getLogger("surflex.jobs")
 
@@ -23,9 +27,11 @@ GPU_RETRY = 120  # seconds before a job waiting for the GPU is tried again
 
 
 class Queue:
-    def __init__(self, db: DB, pipeline: Pipeline):
+    def __init__(self, db: DB, pipeline: Pipeline, tz: str = "UTC", changes: "Changes | None" = None):
         self.db = db
         self.p = pipeline
+        self.tz = timewords.zone(tz)
+        self.changes = changes
         self.stop = threading.Event()
         self.wake = {lane: threading.Event() for lane in LANES}
         self.threads: list[threading.Thread] = []
@@ -162,38 +168,95 @@ class Queue:
             self.db.x("DELETE FROM jobs WHERE id=?", (j["id"],))
             shutil.rmtree(self.p.dir(j["item_id"]), ignore_errors=True)
             return
-        self.db.x("UPDATE jobs SET state=?, note=?, error=?, finished=?, progress=? WHERE id=?",
-                  (state, (note or "")[:300], error, now(), 1.0 if state == "done" else 0, j["id"]))
-        try:
+        from .changes import title_for
+        ts = now()
+        try:          # reads the title's folder, so before the transaction: nothing else can write during one
             self.p.measure(j["item_id"])
         except Exception:  # noqa: BLE001 - only the storage figure would be stale
             log.debug("measuring %s failed", j["item_id"], exc_info=True)
-        if state == "failed" and j["stage"] in CRITICAL:
-            self.db.x("UPDATE items SET status='error', error=? WHERE id=?", (error, j["item_id"]))
+        with self.db.tx():
+            prev = self.db.one(
+                "SELECT id, title, kind, series, season, episode, status, library_id FROM items WHERE id=?",
+                (j["item_id"],),
+            )
+            self.db.x("UPDATE jobs SET state=?, note=?, error=?, finished=?, progress=? WHERE id=?",
+                      (state, (note or "")[:300], error, ts, 1.0 if state == "done" else 0, j["id"]))
+            if state == "failed" and j["stage"] in CRITICAL:
+                self.db.x("UPDATE items SET status='error', error=?, updated=? WHERE id=?", (error, ts, j["item_id"]))
+                if self.changes and prev:
+                    self.changes.record("metadata.failed", object=f"title:{prev['id']}", title=title_for(prev),
+                                        summary=error or "Processing failed", actor=SYSTEM,
+                                        library_id=prev["library_id"],
+                                        fetch={"tool": "get_title", "arguments": {"id": prev["id"]}}, at=ts)
+                return
+            if state == "waiting":
+                # It plays already (only probe/package/photo are needed for that); the extras come later.
+                if j["stage"] not in CRITICAL:
+                    self.db.x("UPDATE items SET status='ready', error=NULL WHERE id=? AND status='processing'",
+                              (j["item_id"],))
+                return
+            if j.get("only"):
+                if self.changes and prev:
+                    self._catchup_done(j["stage"], prev, state, ts)
+                return
+            nxt = next_stage(item["kind"], j["stage"])
+            if nxt:
+                iid = j["item_id"]
+                self.db.after(lambda i=iid, s=nxt: self.enqueue(i, s))
+            if not nxt or LANE[nxt] == "encode":  # low-speed versions are extra; the title is ready without them
+                self.db.x("UPDATE items SET status='ready', error=NULL, updated=? WHERE id=?", (ts, j["item_id"]))
+                if self.changes and prev and prev["status"] != "ready":
+                    self.changes.record("metadata.done", object=f"title:{prev['id']}", title=title_for(prev),
+                                        summary="Metadata finished", actor=SYSTEM, library_id=prev["library_id"],
+                                        fetch={"tool": "get_title", "arguments": {"id": prev["id"]}}, at=ts)
+
+    def _catchup_done(self, stage: str, prev: dict[str, Any], state: str, ts: float) -> None:
+        from .changes import title_for
+        assert self.changes is not None
+        key = f"catchup:{stage}"
+        batch = jload(self.db.get_meta(key), None) or {"total": 1, "done": 0, "libs": [], "last_id": prev["id"], "last_title": title_for(prev)}
+        if state == "done":
+            batch["done"] = int(batch.get("done", 0)) + 1
+            if prev.get("library_id") and prev["library_id"] not in batch["libs"]:
+                batch["libs"].append(prev["library_id"])
+            batch["last_id"] = prev["id"]
+            batch["last_title"] = title_for(prev)
+        left = self.db.val("SELECT COUNT(*) FROM jobs WHERE stage=? AND only=1 AND state IN ('queued','running','waiting')", (stage,), 0)
+        if left > 0:
+            self.db.set_meta(key, jdump(batch))
             return
-        if state == "waiting":
-            # It plays already (only probe/package/photo are needed for that); the extras come later.
-            if j["stage"] not in CRITICAL:
-                self.db.x("UPDATE items SET status='ready', error=NULL WHERE id=? AND status='processing'",
-                          (j["item_id"],))
+        self.db.x("DELETE FROM meta WHERE key=?", (key,))
+        if batch["done"] <= 0:
             return
-        if j.get("only"):
-            return
-        nxt = next_stage(item["kind"], j["stage"])
-        if nxt:
-            self.enqueue(j["item_id"], nxt)
-        if not nxt or LANE[nxt] == "encode":  # low-speed versions are extra; the title is ready without them
-            self.db.x("UPDATE items SET status='ready', error=NULL WHERE id=?", (j["item_id"],))
+        label = LABELS.get(stage, stage)
+        libs = batch.get("libs") or []
+        lib_id = libs[0] if len(libs) == 1 else None
+        if batch["done"] == 1:
+            self.changes.record("metadata.done", object=f"title:{batch['last_id']}", title=batch["last_title"],
+                                summary=f"{label} finished", actor=SYSTEM, library_id=lib_id,
+                                admin_only=lib_id is None,
+                                fetch={"tool": "get_title", "arguments": {"id": batch["last_id"]}}, at=ts)
+        else:
+            self.changes.record("metadata.done", object="", title=label,
+                                summary=f"Finished for {batch['done']} titles", actor=SYSTEM,
+                                library_id=lib_id, admin_only=lib_id is None,
+                                fetch={"tool": "list_titles", "arguments": {"from": timewords.iso(ts, self.tz)}}, at=ts)
 
     # ------------------------------------------------------------------ views
 
-    def list(self, state: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    def list(self, state: str | None = None, limit: int = 200,
+             from_: str | None = None, to: str | None = None, by: str | None = None) -> list[dict[str, Any]]:
+        conds, targs = timewords.within(from_, to, by, self.tz, created="j.created",
+                                        updated="COALESCE(j.finished, j.started, j.created)")
+        where = " AND ".join(["(? IS NULL OR j.state=?)", *conds])
         order = "CASE j.state WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'waiting' THEN 2 WHEN 'failed' THEN 3 " \
                 "ELSE 4 END, CASE WHEN j.state IN ('queued','running','waiting') THEN j.id END ASC, j.finished DESC"
         rows = self.db.q(f"SELECT j.*, i.title, i.kind FROM jobs j JOIN items i ON i.id=j.item_id "
-                         f"WHERE (? IS NULL OR j.state=?) ORDER BY {order} LIMIT ?", (state, state, limit))
+                         f"WHERE {where} ORDER BY {order} LIMIT ?", (state, state, *targs, limit))
         for r in rows:
             r["label"] = LABELS.get(r["stage"], r["stage"])
+            r["created_at"] = timewords.iso(r["created"], self.tz)
+            r["updated_at"] = timewords.iso(r["finished"] or r["started"] or r["created"], self.tz)
         return rows
 
     def counts(self) -> dict[str, int]:

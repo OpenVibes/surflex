@@ -7,8 +7,11 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
+
+from .notify import init_outbox
 
 SCHEMA_VERSION = 3
 
@@ -145,7 +148,32 @@ CREATE TABLE IF NOT EXISTS trash(
   user_id TEXT, deleted REAL NOT NULL, purge_at REAL NOT NULL,
   bytes INTEGER NOT NULL DEFAULT 0, thumb TEXT
 );
+CREATE TABLE IF NOT EXISTS changes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at REAL NOT NULL,
+  kind TEXT NOT NULL,
+  object TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  actor_type TEXT NOT NULL DEFAULT 'app',
+  actor_name TEXT NOT NULL DEFAULT '',
+  actor_via TEXT NOT NULL DEFAULT 'system',
+  library_id TEXT,
+  admin_only INTEGER NOT NULL DEFAULT 0,
+  tombstone INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS changes_at ON changes(at, id);
 """
+
+
+@dataclass(frozen=True)
+class Actor:
+    type: str                                     # me | agent | app
+    name: str
+    via: str                                      # web | phone | api | mcp | system | ""
+
+
+SYSTEM = Actor("app", "Surflex", "system")
 
 
 class SurflexError(Exception):
@@ -211,6 +239,8 @@ ADDED_COLUMNS = {
               ("season", "INTEGER"), ("episode", "INTEGER"), ("disk", "INTEGER NOT NULL DEFAULT 0")],
     "uploads": [("library_id", "TEXT"), ("folder", "TEXT NOT NULL DEFAULT ''")],
     "jobs": [("only", "INTEGER NOT NULL DEFAULT 0")],  # 1 = run just this stage, not the ones after it
+    "libraries": [("updated_at", "REAL")],
+    "audit": [("seen", "INTEGER")],
 }
 
 
@@ -230,6 +260,7 @@ class DB:
         c = sqlite3.connect(self.path, timeout=30)
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        init_outbox(c)
         _migrate(c)
         c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('schema', ?)", (str(SCHEMA_VERSION),))
         c.commit()
@@ -244,7 +275,15 @@ class DB:
             c.execute("PRAGMA synchronous=NORMAL")
             c.execute("PRAGMA busy_timeout=30000")
             self._local.c = c
+            self._local.after = []
         return c
+
+    def after(self, fn: Callable[[], Any]) -> None:
+        """Run `fn` once the open transaction commits (never, if it rolls back); immediately if none."""
+        if self.conn().in_transaction:
+            self._local.after.append(fn)
+        else:
+            fn()
 
     def q(self, sql: str, args: tuple | list | dict = ()) -> list[dict[str, Any]]:
         return [dict(r) for r in self.conn().execute(sql, args).fetchall()]
@@ -271,8 +310,12 @@ class DB:
             yield c
             c.execute("COMMIT")
         except BaseException:
+            self._local.after = []
             c.execute("ROLLBACK")
             raise
+        done, self._local.after = self._local.after, []
+        for fn in done:
+            fn()
 
     def get_meta(self, key: str, default: str | None = None) -> str | None:
         return self.val("SELECT value FROM meta WHERE key=?", (key,), default)

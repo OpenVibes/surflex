@@ -8,10 +8,13 @@ import os
 import shutil
 import threading
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
-from . import identify
-from .db import DB, jdump, now
+from . import identify, timewords
+from .db import DB, SYSTEM, Actor, jdump, now
+
+if TYPE_CHECKING:
+    from .changes import Changes
 
 log = logging.getLogger("surflex.scan")
 
@@ -26,11 +29,13 @@ def item_id(path: str) -> str:
 
 
 class Scanner:
-    def __init__(self, db: DB, cache: Path, on_new: Callable[[str], None], on_index: Callable[[str], None]):
+    def __init__(self, db: DB, cache: Path, on_new: Callable[[str], None], on_index: Callable[[str], None],
+                 changes: "Changes | None" = None):
         self.db = db
         self.cache = cache
         self.on_new = on_new
         self.on_index = on_index
+        self.changes = changes
         self._lock = threading.Lock()
         self.running: set[str] = set()
 
@@ -52,25 +57,30 @@ class Scanner:
             return None
         return k
 
-    def scan(self, lib: dict[str, Any]) -> dict[str, int]:
+    def scan(self, lib: dict[str, Any], actor: Actor = SYSTEM) -> dict[str, int]:
         if lib["id"] in self.running:
             return {"added": 0, "changed": 0, "missing": 0, "busy": 1}
         self.running.add(lib["id"])
         try:
-            return self._scan(lib)
+            return self._scan(lib, actor)
         finally:
             self.running.discard(lib["id"])
 
-    def _scan(self, lib: dict[str, Any]) -> dict[str, int]:
+    def _scan(self, lib: dict[str, Any], actor: Actor = SYSTEM) -> dict[str, int]:
+        from .changes import title_for
         root = Path(lib["path"])
         stats = {"added": 0, "changed": 0, "missing": 0, "back": 0}
         if not root.is_dir():
             self.db.x("UPDATE libraries SET last_scan=?, scan_note=? WHERE id=?",
                       (now(), "Folder not found. Is the drive mounted?", lib["id"]))
             return stats
-        known = {r["path"]: r for r in self.db.q("SELECT id, path, size, mtime, missing FROM items WHERE library_id=?",
-                                                  (lib["id"],))}
+        known = {r["path"]: r for r in self.db.q(
+            "SELECT id, path, size, mtime, missing, title, kind, series, season, episode FROM items WHERE library_id=?",
+            (lib["id"],))}
         seen: set[str] = set()
+        to_add: list[tuple[Path, os.stat_result]] = []
+        to_change: list[tuple[dict[str, Any], os.stat_result]] = []
+        to_back: list[dict[str, Any]] = []
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS)
             for name in sorted(filenames):
@@ -82,24 +92,115 @@ class Scanner:
                 st = p.stat()
                 row = known.get(sp)
                 if row is None:
-                    self.add(lib, p, st)
-                    stats["added"] += 1
+                    to_add.append((p, st))
                 elif row["size"] != st.st_size or abs((row["mtime"] or 0) - st.st_mtime) > 1:
-                    self.db.x("UPDATE items SET size=?, mtime=?, missing=0, playable=0, status='new' WHERE id=?",
-                              (st.st_size, st.st_mtime, row["id"]))
-                    self.on_new(row["id"])
-                    stats["changed"] += 1
+                    to_change.append((row, st))
                 elif row["missing"]:
-                    self.db.x("UPDATE items SET missing=0 WHERE id=?", (row["id"],))
+                    to_back.append(row)
+        to_miss = [row for sp, row in known.items() if sp not in seen and not row["missing"]]
+
+        ts = now()
+        added_info: list[tuple[str, str]] = []
+        with self.db.tx():
+            # The walk can take minutes, so look at each row again: an upload may have added the file meanwhile, and
+            # a title moved to the trash meanwhile (missing=2) must stay there.
+            for p, st in to_add:
+                if self.db.val("SELECT 1 FROM items WHERE path=?", (str(p),)):
+                    continue
+                iid = self.add(lib, p, st)
+                it = self.db.one("SELECT title, kind, series, season, episode FROM items WHERE id=?", (iid,))
+                added_info.append((iid, title_for(it) if it else p.stem))
+                stats["added"] += 1
+            changed, back, gone = [], [], []
+            for row, st in to_change:
+                if not self.db.x("UPDATE items SET size=?, mtime=?, missing=0, playable=0, status='new', updated=? "
+                                 "WHERE id=? AND missing<>2", (st.st_size, st.st_mtime, ts, row["id"])).rowcount:
+                    continue
+                changed.append((row, st))
+                rid = row["id"]
+                self.db.after(lambda r=rid: self.on_new(r))
+                stats["changed"] += 1
+            for row in to_back:
+                if self.db.x("UPDATE items SET missing=0, updated=? WHERE id=? AND missing=1", (ts, row["id"])).rowcount:
+                    back.append(row)
                     stats["back"] += 1
-        for sp, row in known.items():
-            if sp not in seen and not row["missing"]:
-                self.db.x("UPDATE items SET missing=1 WHERE id=?", (row["id"],))
-                stats["missing"] += 1
-        note = f"{stats['added']} new, {stats['changed']} changed, {stats['missing']} gone"
-        self.db.x("UPDATE libraries SET last_scan=?, scan_note=? WHERE id=?", (now(), note, lib["id"]))
+            for row in to_miss:
+                if self.db.x("UPDATE items SET missing=1, updated=? WHERE id=? AND missing=0", (ts, row["id"])).rowcount:
+                    gone.append(row)
+                    stats["missing"] += 1
+            note = f"{stats['added']} new, {stats['changed']} changed, {stats['missing']} gone"
+            self.db.x("UPDATE libraries SET last_scan=?, scan_note=? WHERE id=?", (ts, note, lib["id"]))
+
+            total = stats["added"] + stats["changed"] + stats["missing"] + stats["back"]
+            if self.changes and total > 0:
+                self._record_scan(lib, stats, added_info, changed, back, gone, actor, ts)
         log.info("scanned %s: %s", lib["name"], note)
         return stats
+
+    def _record_scan(
+        self,
+        lib: dict[str, Any],
+        stats: dict[str, int],
+        added_info: list[tuple[str, str]],
+        to_change: list[tuple[dict[str, Any], os.stat_result]],
+        to_back: list[dict[str, Any]],
+        to_miss: list[dict[str, Any]],
+        actor: Actor,
+        ts: float,
+    ) -> None:
+        from .changes import title_for
+        assert self.changes is not None
+        total = stats["added"] + stats["changed"] + stats["missing"] + stats["back"]
+        if total == 1:
+            if added_info:
+                iid, title = added_info[0]
+                self.changes.record("title.created", object=f"title:{iid}", title=title,
+                                    summary=f"Added in {lib['name']}", actor=actor, library_id=lib["id"],
+                                    fetch={"tool": "get_title", "arguments": {"id": iid}}, at=ts)
+            elif to_change:
+                row = to_change[0][0]
+                self.changes.record("title.updated", object=f"title:{row['id']}", title=title_for(row),
+                                    summary=f"File updated in {lib['name']}", actor=actor, library_id=lib["id"],
+                                    fetch={"tool": "get_title", "arguments": {"id": row["id"]}}, at=ts)
+            elif to_back:
+                row = to_back[0]
+                self.changes.record("title.restored", object=f"title:{row['id']}", title=title_for(row),
+                                    summary=f"Back in {lib['name']}", actor=actor, library_id=lib["id"],
+                                    fetch={"tool": "get_title", "arguments": {"id": row["id"]}}, at=ts)
+            else:
+                row = to_miss[0]
+                self.changes.record("title.removed", object=f"title:{row['id']}", title=title_for(row),
+                                    summary=f"Gone from {lib['name']}", actor=actor, library_id=lib["id"],
+                                    fetch=None, at=ts)
+            return
+
+        active = [k for k in ("added", "changed", "back", "missing") if stats[k]]
+        if active == ["added"]:
+            kind = "title.created"
+            summary = f"{stats['added']} new titles in {lib['name']}"
+            obj = ""
+        elif active == ["missing"]:
+            kind = "title.removed"
+            summary = f"{stats['missing']} titles gone from {lib['name']}"
+            obj = ""
+        elif active == ["changed"]:
+            kind = "title.updated"
+            summary = f"{stats['changed']} titles updated in {lib['name']}"
+            obj = ""
+        elif active == ["back"]:
+            kind = "title.restored"
+            summary = f"{stats['back']} titles back in {lib['name']}"
+            obj = ""
+        else:
+            parts = [f"{stats[k]} {w}" for k, w in (("added", "new"), ("changed", "changed"),
+                                                    ("back", "back"), ("missing", "gone")) if stats[k]]
+            kind = "library.scanned"
+            summary = ", ".join(parts) + f" in {lib['name']}"
+            obj = f"library:{lib['id']}"
+        fetch = ({"tool": "list_titles", "arguments": {"from": timewords.iso(ts, self.changes.tz)}}
+                 if (stats["added"] or stats["changed"] or stats["back"]) else None)
+        self.changes.record(kind, object=obj, title=lib["name"], summary=summary, actor=actor,
+                            library_id=lib["id"], fetch=fetch, at=ts)
 
     def add(self, lib: dict[str, Any], p: Path, st: os.stat_result | None = None) -> str:
         st = st or p.stat()
@@ -121,24 +222,46 @@ class Scanner:
                   "ON CONFLICT(path) DO UPDATE SET missing=0, size=excluded.size, mtime=excluded.mtime",
                   tuple(f.values()))
         self.on_index(iid)
-        self.on_new(iid)
+        self.db.after(lambda i=iid: self.on_new(i))
         return iid
 
-    def forget_missing(self) -> int:
-        rows = self.db.q("SELECT id FROM items WHERE missing=1")
-        for r in rows:
-            shutil.rmtree(self.cache / "items" / r["id"], ignore_errors=True)
-            self.db.x("DELETE FROM fts_items WHERE item_id=?", (r["id"],))
-            self.db.x("DELETE FROM fts_lines WHERE item_id=?", (r["id"],))
-            self.db.x("DELETE FROM items WHERE id=?", (r["id"],))
+    def forget_missing(self, actor: Actor = SYSTEM) -> int:
+        from .changes import title_for
+        with self.db.tx():
+            rows = self.db.q("SELECT id, title, kind, series, season, episode, library_id FROM items WHERE missing=1")
+            for r in rows:
+                self.db.x("DELETE FROM fts_items WHERE item_id=?", (r["id"],))
+                self.db.x("DELETE FROM fts_lines WHERE item_id=?", (r["id"],))
+                self.db.x("DELETE FROM items WHERE id=?", (r["id"],))
+                if self.changes:
+                    self.changes.record("title.purged", object=f"title:{r['id']}", title=title_for(r),
+                                        summary="Removed missing file from catalog", actor=actor,
+                                        library_id=r["library_id"], tombstone=True, alert=False)
+            if self.changes and rows:
+                if len(rows) == 1:
+                    self.changes.notify("title.purged", object=f"title:{rows[0]['id']}", title=title_for(rows[0]),
+                                        summary="Removed missing file from catalog", actor=actor)
+                else:
+                    self.changes.notify("title.purged", title=f"{len(rows)} titles",
+                                        summary=f"Removed {len(rows)} missing files from catalog", actor=actor)
+            ids = [r["id"] for r in rows]
+            self.db.after(lambda: [shutil.rmtree(self.cache / "items" / i, ignore_errors=True) for i in ids])
         return len(rows)
 
-    def forget_library(self, lib_id: str) -> None:
-        for r in self.db.q("SELECT id FROM items WHERE library_id=?", (lib_id,)):
-            shutil.rmtree(self.cache / "items" / r["id"], ignore_errors=True)
-            self.db.x("DELETE FROM fts_items WHERE item_id=?", (r["id"],))
-            self.db.x("DELETE FROM fts_lines WHERE item_id=?", (r["id"],))
-        self.db.x("DELETE FROM libraries WHERE id=?", (lib_id,))
+    def forget_library(self, lib_id: str, actor: Actor = SYSTEM) -> None:
+        with self.db.tx():
+            lib = self.db.one("SELECT id, name FROM libraries WHERE id=?", (lib_id,))
+            rows = self.db.q("SELECT id FROM items WHERE library_id=?", (lib_id,))
+            for r in rows:
+                self.db.x("DELETE FROM fts_items WHERE item_id=?", (r["id"],))
+                self.db.x("DELETE FROM fts_lines WHERE item_id=?", (r["id"],))
+            self.db.x("DELETE FROM libraries WHERE id=?", (lib_id,))
+            if self.changes and lib:
+                self.changes.record("library.deleted", object=f"library:{lib['id']}", title=lib["name"],
+                                    summary="Removed library (files on disk untouched)", actor=actor,
+                                    admin_only=True, tombstone=True)
+            ids = [r["id"] for r in rows]
+            self.db.after(lambda: [shutil.rmtree(self.cache / "items" / i, ignore_errors=True) for i in ids])
 
 
 def new_library_row(name: str, path: str, kind: str, access: str = "everyone") -> dict[str, Any]:

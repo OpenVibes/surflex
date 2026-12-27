@@ -19,6 +19,7 @@ import time
 from typing import Any
 from urllib.parse import quote
 
+from . import timewords
 from .db import DB, Conflict, Forbidden, Invalid, NotFound, TooMany, Unauthorized, jdump, jload, now
 
 SESSION_PREFIX = "sfs_"
@@ -117,23 +118,24 @@ class Throttle:
 
 
 class Auth:
-    def __init__(self, db: DB, registration: str = "closed", session_days: int = 30):
+    def __init__(self, db: DB, registration: str = "closed", session_days: int = 30, tz: str = "UTC"):
         self.db = db
         self.registration = registration
         self.session_days = session_days
+        self.tz = timewords.zone(tz)
         self.throttle = Throttle(limit=8)
         self.ip_throttle = Throttle(limit=40)
         self._touch: dict[str, float] = {}
 
     # ------------------------------------------------------------------ users
 
-    @staticmethod
-    def user_out(u: dict[str, Any]) -> dict[str, Any]:
+    def user_out(self, u: dict[str, Any]) -> dict[str, Any]:
         return {
             "id": u["id"], "email": u["email"], "name": u.get("name") or u["email"].split("@")[0],
             "role": u["role"], "admin": u["role"] in ("owner", "admin"), "disabled": bool(u.get("disabled")),
             "totp": bool(u.get("totp_on")), "prefs": jload(u.get("prefs"), {}),
             "created": u.get("created"), "last_login": u.get("last_login"),
+            "created_at": timewords.iso(u.get("created"), self.tz),
         }
 
     def has_users(self) -> bool:
@@ -409,15 +411,21 @@ class Auth:
 
     # ------------------------------------------------------------------ activity log
 
-    def log(self, user_id: str | None, action: str, detail: str = "", ip: str = "") -> None:
-        self.db.x("INSERT INTO audit(at, user_id, action, detail, ip) VALUES(?,?,?,?,?)",
-                  (now(), user_id, action, (detail or "")[:300], (ip or "")[:64]))
+    def log(self, user_id: str | None, action: str, detail: str = "", ip: str = "", seen: int = 1) -> None:
+        self.db.x("INSERT INTO audit(at, user_id, action, detail, ip, seen) VALUES(?,?,?,?,?,?)",
+                  (now(), user_id, action, (detail or "")[:300], (ip or "")[:64], seen))
         if self.db.val("SELECT COUNT(*) FROM audit", default=0) > 20000:
             self.db.x("DELETE FROM audit WHERE id IN (SELECT id FROM audit ORDER BY id LIMIT 5000)")
 
-    def activity(self, limit: int = 200, user_id: str | None = None) -> list[dict[str, Any]]:
-        return self.db.q("SELECT a.*, u.email, u.name FROM audit a LEFT JOIN users u ON u.id=a.user_id "
-                         "WHERE (? IS NULL OR a.user_id=?) ORDER BY a.id DESC LIMIT ?", (user_id, user_id, limit))
+    def activity(self, limit: int = 200, user_id: str | None = None,
+                 from_: str | None = None, to: str | None = None, by: str | None = None) -> list[dict[str, Any]]:
+        conds, targs = timewords.within(from_, to, by, self.tz, created="a.at", updated="a.at")
+        where = " AND ".join(["(? IS NULL OR a.user_id=?)", *conds])
+        return self.db.q(
+            f"SELECT a.id, a.at, a.user_id, a.action, a.detail, a.ip, u.email, u.name FROM audit a "
+            f"LEFT JOIN users u ON u.id=a.user_id WHERE {where} ORDER BY a.id DESC LIMIT ?",
+            (user_id, user_id, *targs, limit),
+        )
 
 
 class MediaSigner:

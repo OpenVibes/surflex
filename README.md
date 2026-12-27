@@ -139,6 +139,8 @@ switches and the TMDB key can also be changed on the Server page, which override
 | `SURFLEX_GPU_ONLY` | `off` | `on`: models and encodes run on the GPU or wait for it |
 | `SURFLEX_HEVC` | `copy` | `h264` re-encodes HEVC so Firefox can play it (slow) |
 | `SURFLEX_SCAN_INTERVAL` | `3600` | Seconds between library scans; `0` turns them off |
+| `SURFLEX_TZ` | `UTC` | Time zone for `today`, `yesterday` and `changes` (e.g. `Asia/Kolkata`) |
+| `NOTIFY_URL`, `NOTIFY_KEY` | | Optional Pingdesk URL and `post` key for change alerts (off when empty) |
 
 ### Forgot the owner password?
 
@@ -156,12 +158,11 @@ claude mcp add --transport http surflex http://my-server:8830/mcp --header "Auth
 
 | Tools | |
 |---|---|
-| `search`, `home`, `list_titles`, `list_genres`, `get_title`, `get_show` | Titles, spoken lines, what's on screen, what you're in the middle of. Every answer has a link that opens Surflex there |
+| `search`, `home`, `list_titles`, `list_genres`, `get_title`, `get_show`, `changes` | Titles, spoken lines, what's on screen, what you're in the middle of, and what changed in a time range. Every answer has a link that opens Surflex there |
 | `set_my_list`, `rate_title`, `set_watched` | Your own list, ratings and history |
 | `edit_title`, `scan_libraries`, `processing_status` | Admins only: correct a title, look for new files, see what's still being prepared |
 
-An agent sees the libraries the key's owner sees, and a read-only key changes nothing. There is no tool for deleting,
-accounts, keys or settings: those stay in the web app.
+An agent sees the libraries the key's owner sees, and a read-only key changes nothing. Lists, searches and `changes` accept optional `from`, `to` and `by` time ranges (see [docs/CHANGES.md](docs/CHANGES.md)); watch history, ratings, My List and file paths are never included. With `NOTIFY_URL` and `NOTIFY_KEY` set, Surflex posts `info` alerts (none need an agent) for `surflex.title.created`, `surflex.title.updated`, `surflex.title.deleted`, `surflex.title.restored`, `surflex.title.purged`, `surflex.title.removed`, `surflex.show.deleted`, `surflex.show.restored`, `surflex.show.purged`, `surflex.library.created`, `surflex.library.updated`, `surflex.library.deleted`, `surflex.library.scanned`, `surflex.metadata.done`, and `surflex.metadata.failed`. There is no tool for deleting, accounts, keys or settings: those stay in the web app.
 
 ## Security notes
 
